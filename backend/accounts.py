@@ -1,9 +1,8 @@
 import random
 import string
-from bson import ObjectId
 from fastapi import HTTPException
 
-from core import now_utc
+from core import now_utc, new_id
 from db import db
 from security import hash_password
 
@@ -57,8 +56,8 @@ async def create_account(
     if await db.auth_users.find_one({"email": email}):
         raise HTTPException(status_code=409, detail="Cet e-mail est déjà utilisé.")
 
-    user_oid = ObjectId()
-    uid = str(user_oid)
+    user_oid = new_id()
+    uid = user_oid
     display = name or f"{first_name} {last_name}".strip() or email.split("@")[0]
 
     await db.auth_users.insert_one(
@@ -129,7 +128,3 @@ async def ensure_social_user(provider: str, sub: str, email: str | None, name: s
         role="CLIENT", provider=provider, provider_sub=sub,
         with_forwarding=True, name=name, picture=picture,
     )
-
-
-async def ensure_google_user(email: str, name: str, picture: str | None, sub: str | None = None):
-    return await ensure_social_user("google", sub or email, email, name, picture)

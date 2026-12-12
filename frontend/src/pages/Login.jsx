@@ -55,6 +55,16 @@ export default function Login() {
     }
   };
 
+  const startSocialLogin = async (startLogin) => {
+    setLoading(true);
+    try {
+      await startLogin();
+    } catch (err) {
+      toast.error(apiError(err.response?.data?.detail) || err.message);
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <header className="flex items-center justify-between px-4 py-4 sm:px-6">
@@ -83,7 +93,8 @@ export default function Login() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={loginWithGoogle}
+                onClick={() => startSocialLogin(loginWithGoogle)}
+                disabled={loading}
                 data-testid="google-login-btn"
                 className="h-11 w-full rounded-xl border-border"
               >
@@ -91,7 +102,8 @@ export default function Login() {
               </Button>
               <Button
                 type="button"
-                onClick={loginWithApple}
+                onClick={() => startSocialLogin(loginWithApple)}
+                disabled={loading}
                 data-testid="apple-login-btn"
                 className="h-11 w-full rounded-xl bg-black text-white hover:bg-black/90 dark:bg-white dark:text-black dark:hover:bg-white/90"
               >

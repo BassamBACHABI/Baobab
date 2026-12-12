@@ -1,41 +1,18 @@
-# Auth testing — Baobab Cargo
+# Authentification — Baobab Transit
 
-Auth backends: custom JWT (email/password) + Emergent Google sign-in.
-Unified `get_current_user` accepts EITHER a JWT access token OR an Emergent `session_token`,
-provided via `Authorization: Bearer <token>` or the `session_token` cookie.
+L'application prend en charge les comptes par e-mail/mot de passe et les connexions OAuth Google et Apple. Après validation du fournisseur, l'API crée un jeton JWT Baobab Transit ; aucune session ou redirection tierce n'est utilisée.
 
-Collections: `auth_users` (email, password_hash, provider), `profiles` (_id == auth user id),
-`user_roles` (separate, {user_id, role}), `user_sessions` (Emergent Google), `login_attempts`.
+## Configuration OAuth locale
 
-## Seeded accounts
-- ADMIN: bachabi.bassam@gmail.com / Admin#Baobab2026
-- OPERATOR: operator@baobabcargo.app / Operator#2026
-- CLIENT: awa@example.com / Client#2026 (has 1 EXPECTED package)
-- CLIENT: koffi@example.com / Client#2026 (no packages)
+- Google Cloud Console : créer un client OAuth Web, ajouter `http://localhost:8000/api/auth/google/callback` comme URI de redirection autorisée, puis renseigner `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` et `GOOGLE_REDIRECT_URI` dans `backend/.env`.
+- Apple Developer : configurer un Service ID et son Return URL HTTPS vers `/api/auth/apple/callback`, puis renseigner `APPLE_CLIENT_ID` et `APPLE_REDIRECT_URI`. Apple exige un domaine HTTPS vérifié ; le flux Apple ne peut donc pas être testé sur un localhost HTTP ordinaire.
+- Les deux fournisseurs reviennent sur `FRONTEND_URL/auth/social-return` après validation.
 
-## API smoke test (email/password JWT)
-```
-API=https://europe-benin-log.preview.emergentagent.com
-TOKEN=$(curl -s -X POST $API/api/auth/login -H "Content-Type: application/json" \
-  -d '{"email":"awa@example.com","password":"Client#2026"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
-curl -s $API/api/auth/me -H "Authorization: Bearer $TOKEN"
-curl -s $API/api/me/packages -H "Authorization: Bearer $TOKEN"          # awa sees 1 package
-curl -s $API/api/me/forwarding-address -H "Authorization: Bearer $TOKEN" # CLB-XXXXXX
-```
+## Vérification
 
-## Isolation checks
-- Login as koffi -> GET /api/me/packages returns [] (does NOT see awa's package).
-- CLIENT calling /api/admin/* -> 403.
-- OPERATOR calling /api/admin/payments or /api/admin/cost-records -> 403.
-- OPERATOR calling /api/admin/packages -> 200.
+1. Démarrer l'API et le frontend en local.
+2. Ouvrir `/login`, choisir Google ou Apple et vérifier que l'autorisation reste sur le fournisseur correspondant.
+3. Vérifier le retour vers `/client` (ou `/admin` pour un compte staff) et le chargement de `/api/auth/me`.
+4. Sans identifiants fournisseur configurés, l'API doit répondre `503` et l'interface doit afficher un message, sans redirection externe.
 
-## Status transitions (server-only)
-- POST /api/admin/packages/{id}/transition {to_status,reason} — only allowed transitions succeed (else 409),
-  writes to status_history. Illegal e.g. EXPECTED -> DELIVERED must 409.
-
-## Google (Emergent) flow
-- Frontend redirects to https://auth.emergentagent.com/?redirect=<origin>/client
-- Returns to <origin>/client#session_id=... ; frontend POSTs {session_id} to /api/auth/google/session
-- Backend calls Emergent session-data, upserts user (CLIENT + forwarding address on first login),
-  stores user_sessions doc, sets session_token cookie, returns {session_token, user}.
-- To simulate without real Google: insert an auth_users + user_sessions doc and call /api/auth/me with the session_token.
+Les identifiants de démonstration et les tests d'isolation sont configurés séparément dans l'environnement de recette.

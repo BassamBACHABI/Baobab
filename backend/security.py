@@ -98,30 +98,13 @@ async def _load_user(user_id: str):
 
 
 async def _resolve(request: Request):
-    # 1) cookie session_token (Emergent Google) ; 2) Authorization Bearer ; 3) cookie access_token
-    raw = request.cookies.get("session_token")
+    raw = request.cookies.get("access_token")
     if not raw:
         auth_header = request.headers.get("Authorization", "")
         if auth_header.startswith("Bearer "):
             raw = auth_header[7:]
     if not raw:
-        raw = request.cookies.get("access_token")
-    if not raw:
         return None
-
-    # Try Emergent session token first
-    sess = await db.user_sessions.find_one({"session_token": raw})
-    if sess:
-        exp = sess.get("expires_at")
-        if exp is not None:
-            if exp.tzinfo is None:
-                from datetime import timezone
-                exp = exp.replace(tzinfo=timezone.utc)
-            if exp < now_utc():
-                return None
-        return await _load_user(sess["user_id"])
-
-    # Fallback: JWT access token
     try:
         payload = jwt.decode(raw, _secret(), algorithms=[JWT_ALG])
         if payload.get("type") != "access":

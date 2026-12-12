@@ -19,7 +19,7 @@ Marque retenue : **Baobab Cargo** (nom court « Baobab »).
 - Calculs sensibles côté serveur ; tarifs/zones/taux/diviseur volumétrique en base ; calcul validé figé (snapshot).
 - Codes statut en anglais en base, libellés FR à l'affichage.
 - Auth : email/mot de passe + Google + Apple, vérification serveur des jetons ; aucun ADMIN via inscription publique.
-- Stack de ce projet : React + FastAPI + MongoDB (adapter les concepts RLS/RPC en logique serveur + contrôle d'accès applicatif).
+- Stack actuelle : React + FastAPI + Supabase Postgres. Les documents métier sont stockés en JSONB derrière l'API FastAPI ; l'application conserve ses contrôles d'accès par rôle côté serveur et RLS bloque l'accès direct des rôles navigateur.
 
 ## Design system
 - Bleu profond #0B2046, accent terracotta #E56B3D, Plus Jakarta Sans, coins arrondis, espace blanc, mode clair/sombre.
@@ -43,14 +43,14 @@ Marque retenue : **Baobab Cargo** (nom court « Baobab »).
 - Clé d'identité sociale = `sub` (provider+provider_sub), pas l'e-mail. Google conserve les rôles (table séparée) → ADMIN préservé.
 - Redirection par rôle (CLIENT→/client, ADMIN/OPERATOR→/admin) ; routes protégées serveur (`has_role`).
 - Profil éditable (prénom/nom/téléphone) + gestion des adresses de livraison au Bénin (ville, quartier/adresse, repère), isolées par utilisateur.
-- Frontend : /login (Google + Apple + mot de passe oublié), /forgot-password, /reset-password, /auth/apple-return, profil complet.
+- Frontend : /login (Google + Apple + mot de passe oublié), /forgot-password, /reset-password, /auth/social-return, profil complet.
 - Testing agent : **100 % (34/34 backend, frontend OK)**, aucun bug. ⚠️ Apple réel non testable (Service ID requis) ; e-mail de reset non câblé (MOCKED : lien loggé).
 
 ## Fait — Prompt 2 (2026-06 — Schéma Freight Forwarding + Auth + Google)
 - Backend MongoDB reproduisant les règles Postgres/RLS côté serveur : collections pour toutes les tables (profiles, user_roles séparé, customer_addresses, countries, logistic_hubs, forwarding_addresses, carriers, packages, package_items/photos, delivery_zones, tariffs, app_settings, shipments, shipment_packages, tracking_events, payments, cost_records, status_history, audit_log).
 - Montants en **Decimal128** exact (jamais float), renvoyés en chaîne. Index + unicité (customer_reference CLB-XXXXXX, references PKG/SHP, country code, user_roles).
 - Sécurité : `has_role()` serveur + isolation par user_id (CLIENT ne voit que ses données), RBAC (ADMIN complet, OPERATOR colis/photos mais NI payments NI cost_records, CLIENT bloqué sur /admin). Transitions de statut **serveur uniquement** (Package/Shipment/Payment) avec `status_history` + refus 409 ; `audit_log` pour tarifs/poids/coûts/paiements/statuts sensibles. Poids volumétrique = L×l×h / diviseur (5000), facturable = max(réel, volumétrique).
-- Auth : email/mot de passe (JWT Bearer) + **Emergent Google sign-in** (échange session serveur, cookie session_token, upsert + trigger d'inscription CLIENT + forwarding address). Aucun ADMIN via inscription publique. Login bloqué proprement pour comptes Google ; logout best-effort.
+- Auth : e-mail/mot de passe (JWT Bearer) + OAuth direct Google et Apple (validation des jetons côté API, création CLIENT + adresse de réexpédition). Aucun ADMIN via inscription publique. Login bloqué proprement pour comptes OAuth ; logout best-effort.
 - Trigger d'inscription : profil + rôle CLIENT + forwarding_address (CLB-XXXXXX) créés automatiquement.
 - Seed : FR + BJ, hub Lille, transporteur Baobab Line, 2 zones, 4 tranches de tarif AIR ; réglages `eur_xof_rate=655.957`, `volumetric_divisor=5000`, `storage_free_days=14`, `air_delivery_days_min=2`, `air_delivery_days_max=3`, `default_transport_mode=AIR`. Comptes de test : 1 ADMIN, 1 OPERATOR, 2 CLIENTS (voir test_credentials.md).
 - Frontend auth : page /login (email/mot de passe + « Continuer avec Google »), AuthContext, ProtectedRoute (/client, /admin staff), AuthCallback OAuth, déconnexion, profil client affichant la référence + adresse du hub.
@@ -67,7 +67,7 @@ Marque retenue : **Baobab Cargo** (nom court « Baobab »).
 
 ## Fait — Prompts 8, 9 & 10 (2026-06 — Dashboard/marge, e-mails, audit)
 - **Prompt 8 — Tableau de bord admin & marge** : endpoints `/admin/dashboard/metrics` (colis reçus semaine, à identifier, en stock, expéditions par statut), `/finance` (paiements reçus, CA du mois EUR+XOF), `/margin?date_from&date_to` (revenus−coûts=marge par expédition, totaux, marge moyenne, coût moyen/kg), `/todo` (à traiter aujourd'hui). **RBAC strict serveur** : OPERATOR 200 sur metrics/todo, **403 sur finance/margin** ; CLIENT 403 partout. Écrans Paramètres (onglets Général/Hubs/Transporteurs/Zones/Tarifs) ; toute écriture journalisée `audit_log`. Montants Decimal128. Testing agent : 58/58 backend, frontend OK.
-- **Prompt 9 — Notifications e-mail** : Resend géré par Emergent (`emailer.py`, garde-fou `_assert_safe_email`), marque **Baobab Cargo**, modèles FR. Événements : colis reçu, colis à identifier (admin), devis dispo, paiement confirmé, expédition expédiée (n° suivi), arrivée Bénin, livraison. Table `notifications` **idempotente** (index unique event+entity). Préférences client (`/me/notification-preferences`) : e-mails non essentiels activables (essentiels toujours envoyés). Clés en secrets uniquement.
+- **Notifications e-mail** : modèles FR et événements conservés. Envoi externe mis en pause jusqu'au choix et à la configuration explicite d'un fournisseur. Table `notifications` idempotente et préférences client conservées.
 - **Prompt 10 — Audit sécurité/qualité** : rapport complet dans `/app/memory/SECURITY_AUDIT.md` (isolation par table, 10 scénarios d'attaque tous en échec via curl, transitions 100 % serveur+historisées, aucun secret côté client, décimaux exacts + idempotence + snapshot figé, PWA, responsive/thèmes). **Correctif** : statuts désormais affichés en **français** (StatusBadge remappé sur les vrais codes EN→libellés FR + couleurs).
 
 ## Fait — Suivi Push (2026-06 — Notifications Web Push PWA)
@@ -100,4 +100,4 @@ Marque retenue : **Baobab Cargo** (nom court « Baobab »).
 - **P1** : Relance automatique de devis impayé après 48 h (tâche planifiée quotidienne).
 
 ## Prochaines actions
-- Attendre le Prompt 2 de l'utilisateur (probablement Auth + rôles + adresse de réception).
+- Appliquer la migration Supabase `supabase/migrations/20261206000000_postgres_jsonb_store.sql`, configurer `SUPABASE_DB_URL` et les secrets de seed dans `backend/.env`, puis démarrer l'application.

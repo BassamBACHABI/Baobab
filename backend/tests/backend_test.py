@@ -1,16 +1,19 @@
 """Baobab Cargo — Backend integration tests (pytest)
 
 Covers: auth (register/login/me), per-user isolation, RBAC via user_roles,
-reference data + Decimal128 as strings, weigh/volumetric, status transitions,
-shipments creation & tracking, payments (client PENDING forcing + XOR),
-Google session endpoint smoke.
+reference data, package flows, shipments, payments, and social login guards.
 """
 import os
+import asyncio
+import json
 import uuid
+from pathlib import Path
 import pytest
 import requests
+import asyncpg
+from dotenv import dotenv_values
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://europe-benin-log.preview.emergentagent.com").rstrip("/")
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 API = f"{BASE_URL}/api"
 
 ADMIN = ("bachabi.bassam@gmail.com", "Admin#Baobab2026")
@@ -101,14 +104,9 @@ class TestAuth:
         }, timeout=15)
         assert r3.status_code == 409, r3.text
 
-    def test_google_session_missing_id(self):
-        r = requests.post(f"{API}/auth/google/session", json={}, timeout=15)
+    def test_google_callback_rejects_unknown_state(self):
+        r = requests.get(f"{API}/auth/google/callback", params={"code": "bogus", "state": "unknown"}, timeout=15)
         assert r.status_code == 400
-
-    def test_google_session_invalid_id(self):
-        r = requests.post(f"{API}/auth/google/session",
-                          json={"session_id": "bogus-invalid"}, timeout=20)
-        assert r.status_code == 401
 
 
 # ---- ISOLATION ----
@@ -254,6 +252,44 @@ class TestPackageFlow:
 
         # keep pid for shipment tests
         TestPackageFlow._pid = pid  # type: ignore
+
+    def test_expected_package_intake_and_stock_flow(self, admin_token, awa_token):
+        declared = requests.post(f"{API}/me/packages/declare", headers=_h(awa_token), json={
+            "merchant_name": "TEST_expected_intake",
+            "tracking_in": f"TEST-{uuid.uuid4().hex[:8]}",
+        }, timeout=15)
+        assert declared.status_code == 200, declared.text
+        pkg = declared.json()
+        pid = pkg["id"]
+        assert pkg["status"] == "EXPECTED"
+
+        expected = requests.get(f"{API}/admin/packages", params={"status": "EXPECTED"},
+                                headers=_h(admin_token), timeout=15)
+        assert expected.status_code == 200, expected.text
+        assert any(item["id"] == pid for item in expected.json())
+
+        received = requests.post(f"{API}/admin/packages/receive", headers=_h(admin_token), json={
+            "expected_package_id": pid,
+            "weight_kg": "2.50",
+            "storage_location": "TEST-A-12",
+            "auto_store": False,
+        }, timeout=15)
+        assert received.status_code == 200, received.text
+        assert received.json()["status"] == "RECEIVED"
+        assert received.json()["billable_weight_kg"] == "2.50"
+        assert received.json()["volumetric_weight_kg"] is None
+
+        for target in ("INSPECTED", "STORED"):
+            moved = requests.post(f"{API}/admin/packages/{pid}/transition", headers=_h(admin_token), json={
+                "to_status": target,
+                "reason": "TEST traitement colis attendu",
+            }, timeout=15)
+            assert moved.status_code == 200, moved.text
+            assert moved.json()["status"] == target
+
+        expected_after = requests.get(f"{API}/admin/packages", params={"status": "EXPECTED"},
+                                      headers=_h(admin_token), timeout=15)
+        assert all(item["id"] != pid for item in expected_after.json())
 
 
 # ---- SHIPMENT flow ----
@@ -486,12 +522,9 @@ class TestProfileAndAddresses:
 # ---- SOCIAL IDENTITY KEYING (verify code path in accounts.ensure_social_user) ----
 class TestSocialIdentity:
     def test_ensure_social_user_preserves_admin_role_via_direct_call(self, admin_token):
-        """Simulate Google login for the seeded ADMIN email through the endpoint's guard behaviour.
-        We can't perform the real OAuth, but we can call /api/auth/google/session with an invalid
-        session_id and verify the ADMIN still has the ADMIN role afterwards (role NOT downgraded)."""
-        r = requests.post(f"{API}/auth/google/session",
-                          json={"session_id": "bogus"}, timeout=15)
-        assert r.status_code == 401
+        """An invalid OAuth state is rejected and does not change the admin's role."""
+        r = requests.get(f"{API}/auth/google/callback", params={"code": "bogus", "state": "unknown"}, timeout=15)
+        assert r.status_code == 400
         # admin role remains
         me = requests.get(f"{API}/auth/me", headers=_h(admin_token), timeout=15).json()
         assert "ADMIN" in me["roles"]
@@ -505,7 +538,7 @@ class TestAdminDashboardMetrics:
         r = requests.get(f"{API}/admin/dashboard/metrics", headers=_h(admin_token), timeout=15)
         assert r.status_code == 200, r.text
         d = r.json()
-        for k in ("received_this_week", "to_identify", "in_stock", "shipments_by_status"):
+        for k in ("received_this_week", "expected_packages", "to_identify", "in_stock", "shipments_by_status"):
             assert k in d
         assert isinstance(d["received_this_week"], int)
         assert isinstance(d["shipments_by_status"], dict)
@@ -526,7 +559,7 @@ class TestAdminDashboardMetrics:
         r = requests.get(f"{API}/admin/dashboard/todo", headers=_h(admin_token), timeout=15)
         assert r.status_code == 200
         d = r.json()
-        for k in ("unidentified", "awaiting_preparation", "incidents"):
+        for k in ("expected_packages", "unidentified", "awaiting_preparation", "incidents"):
             assert k in d and isinstance(d[k], list)
 
     def test_todo_operator_allowed(self, operator_token):
@@ -676,26 +709,31 @@ class TestNotificationPrefs:
 
 # ---- EMAIL NOTIFICATIONS IDEMPOTENCY & PREF GATING (Prompt 9) ----
 class TestNotifications:
-    """Verifies notify_event writes idempotent rows in `notifications` collection.
-    Uses direct DB read via a temp admin helper: since there is no public endpoint,
-    we use pymongo directly with MONGO_URL from backend env."""
+    """Verifies notify_event writes idempotent rows in the Supabase JSONB store."""
 
     @classmethod
-    def _db(cls):
-        from pymongo import MongoClient
-        # Read backend/.env
-        env = {}
-        try:
-            with open("/app/backend/.env") as f:
-                for line in f:
-                    if "=" in line and not line.strip().startswith("#"):
-                        k, v = line.strip().split("=", 1)
-                        env[k] = v.strip('"').strip("'")
-        except Exception:
-            pass
-        mongo_url = env.get("MONGO_URL") or os.environ.get("MONGO_URL")
-        db_name = env.get("DB_NAME") or os.environ.get("DB_NAME") or "test_database"
-        return MongoClient(mongo_url)[db_name]
+    def _notifications(cls, filters):
+        env = dotenv_values(Path(__file__).resolve().parents[1] / ".env")
+        dsn = env.get("SUPABASE_DB_URL") or os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL")
+        if not dsn:
+            raise AssertionError("Configure SUPABASE_DB_URL to inspect notification rows")
+
+        async def read_rows():
+            conn = await asyncpg.connect(dsn=dsn, ssl="require", statement_cache_size=0)
+            try:
+                clauses = ["collection=$1"]
+                args = ["notifications"]
+                for key, value in filters.items():
+                    args.extend((key.split("."), str(value)))
+                    clauses.append(f"document #>> ${len(args) - 1}::text[] = ${len(args)}::text")
+                rows = await conn.fetch(
+                    f"SELECT document FROM public.app_documents WHERE {' AND '.join(clauses)}", *args
+                )
+                return [json.loads(row["document"]) for row in rows]
+            finally:
+                await conn.close()
+
+        return asyncio.run(read_rows())
 
     def _get_awa_ref(self, awa_token):
         r = requests.get(f"{API}/me/forwarding-address", headers=_h(awa_token), timeout=15)
@@ -716,8 +754,7 @@ class TestNotifications:
         pid = r.json()["id"]
         import time
         time.sleep(1.0)  # allow async notify_event to flush
-        db = self._db()
-        rows = list(db.notifications.find({"event": "package_received", "entity_type": "PACKAGE", "entity_id": pid}))
+        rows = self._notifications({"event": "package_received", "entity_type": "PACKAGE", "entity_id": pid})
         assert len(rows) == 1, f"expected 1 notification, got {len(rows)}: {rows}"
         assert rows[0].get("status") in ("SENT", "FAILED", "SKIPPED")
 
@@ -726,7 +763,7 @@ class TestNotifications:
         # We simulate re-trigger by directly requesting another /receive with same customer_reference
         # → that creates a different package (different entity_id) so a new row is fine.
         # For true idempotency: check that no second row for SAME pid exists.
-        rows2 = list(db.notifications.find({"event": "package_received", "entity_type": "PACKAGE", "entity_id": pid}))
+        rows2 = self._notifications({"event": "package_received", "entity_type": "PACKAGE", "entity_id": pid})
         assert len(rows2) == 1, "duplicate notification row created for same event+entity"
 
     def test_non_essential_skipped_when_pref_false(self, admin_token, koffi_token):
@@ -743,8 +780,7 @@ class TestNotifications:
         pid = r.json()["id"]
         import time
         time.sleep(1.0)
-        db = self._db()
-        rows = list(db.notifications.find({"event": "package_received", "entity_type": "PACKAGE", "entity_id": pid}))
+        rows = self._notifications({"event": "package_received", "entity_type": "PACKAGE", "entity_id": pid})
         assert len(rows) == 1
         assert rows[0].get("status") == "SKIPPED", f"expected SKIPPED, got {rows[0].get('status')}"
         # restore
@@ -783,20 +819,23 @@ class TestNotifications:
         py = requests.post(f"{API}/me/shipments/{sid}/pay", headers=_h(awa_token), timeout=15)
         assert py.status_code == 200, py.text
         pay_id = py.json()["id"]
-        # simulate success
-        sim = requests.post(f"{API}/me/payments/{pay_id}/simulate", headers=_h(awa_token),
-                            json={"result": "success"}, timeout=15)
-        assert sim.status_code == 200, sim.text
+        proof = requests.post(
+            f"{API}/me/payments/{pay_id}/proof", headers=_h(awa_token), data={"method": "WERO"},
+            files={"file": ("proof.pdf", b"%PDF-1.4\nproof\n%%EOF\n", "application/pdf")}, timeout=15,
+        )
+        assert proof.status_code == 200, proof.text
+        confirmed = requests.post(f"{API}/admin/payments/{pay_id}/transition", headers=_h(admin_token),
+                                 json={"to_status": "PAID", "reason": "Justificatif vérifié"}, timeout=15)
+        assert confirmed.status_code == 200, confirmed.text
 
         import time
         time.sleep(1.5)
-        db = self._db()
         # quote_ready (non-essential) → SKIPPED
-        qr = list(db.notifications.find({"event": "quote_ready", "entity_type": "SHIPMENT", "entity_id": sid}))
+        qr = self._notifications({"event": "quote_ready", "entity_type": "SHIPMENT", "entity_id": sid})
         assert len(qr) == 1
         assert qr[0].get("status") == "SKIPPED", f"quote_ready expected SKIPPED got {qr[0].get('status')}"
         # payment_confirmed (essential) → must NOT be skipped (SENT or FAILED are both fine)
-        pc = list(db.notifications.find({"event": "payment_confirmed", "entity_type": "PAYMENT", "entity_id": pay_id}))
+        pc = self._notifications({"event": "payment_confirmed", "entity_type": "PAYMENT", "entity_id": pay_id})
         assert len(pc) == 1
         assert pc[0].get("status") in ("SENT", "FAILED"), f"payment_confirmed expected SENT/FAILED got {pc[0].get('status')}"
 

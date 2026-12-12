@@ -1,6 +1,6 @@
 # Runtime dependencies used by the FastAPI application.
 fastapi==0.110.1
-motor==3.3.1
+asyncpg==0.30.0
 python-dotenv==1.2.3
 requests==2.34.2
 PyJWT[crypto]==2.14.0

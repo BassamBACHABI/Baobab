@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2, Calculator, PackageCheck, Ban, ExternalLink, Scale } from "lucide-react";
 import { toast } from "sonner";
@@ -18,7 +18,7 @@ export default function AdminProxyDetail() {
   const [weight, setWeight] = useState("");
   const [photoData, setPhotoData] = useState(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const { data } = await api.get(`/admin/proxy-orders/${id}`);
       setOrder(data);
@@ -26,8 +26,8 @@ export default function AdminProxyDetail() {
       setPhotoData(data.received_photo || null);
     }
     catch { toast.error("Introuvable."); navigate("/admin/proxy"); } finally { setLoading(false); }
-  };
-  useEffect(() => { load(); }, [id]);
+  }, [id, navigate]);
+  useEffect(() => { load(); }, [load]);
 
   const act = async (fn, ok) => {
     setBusy(true);
@@ -39,6 +39,10 @@ export default function AdminProxyDetail() {
     setBusy(true);
     try { await api.post(`/admin/proxy-orders/${id}/hub-details`, { weight_kg: Number(weight), photo: photoData || undefined }); toast.success("Poids & photo enregistrés"); await load(); }
     catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
+  };
+  const openPaymentProof = async (paymentId) => {
+    try { const { data } = await api.get(`/admin/payments/${paymentId}/proof`, { responseType: "blob" }); const url = URL.createObjectURL(data); window.open(url, "_blank", "noopener,noreferrer"); setTimeout(() => URL.revokeObjectURL(url), 60_000); }
+    catch (err) { toast.error(apiError(err.response?.data?.detail) || "Impossible d'ouvrir le justificatif."); }
   };
 
   if (loading) return <div className="h-40 animate-pulse rounded-2xl bg-muted" />;
@@ -101,6 +105,7 @@ export default function AdminProxyDetail() {
           {order.status === "PAID" && (
             <p className="text-xs text-muted-foreground">Astuce : réceptionnez les articles comme un colis normal (référence {order.customer_reference || "client"}) dans « Colis », puis marquez la commande reçue.</p>
           )}
+          {(order.payments || []).length > 0 && <div className="space-y-3 border-t border-border pt-4"><h4 className="text-sm font-semibold">Paiements</h4>{order.payments.map((p) => <div key={p.id} className="space-y-2 rounded-xl border border-border p-3"><div className="flex items-center justify-between text-sm"><span>{p.amount} {p.currency} · {p.payment_method || "Mode non choisi"}</span><StatusBadge status={p.status} /></div>{p.proof_submitted_at && <Button variant="outline" size="sm" onClick={() => openPaymentProof(p.id)}>Voir le justificatif</Button>}{p.status === "SUBMITTED" && <div className="flex gap-2"><Button size="sm" onClick={() => act(() => api.post(`/admin/payments/${p.id}/transition`, { to_status: "PAID", reason: "Justificatif vérifié" }), "Paiement confirmé")}>Confirmer</Button><Button size="sm" variant="outline" onClick={() => act(() => api.post(`/admin/payments/${p.id}/transition`, { to_status: "FAILED", reason: "Justificatif refusé" }), "Justificatif refusé")}>Refuser</Button></div>}</div>)}</div>}
         </CardContent></Card>
       </div>
 

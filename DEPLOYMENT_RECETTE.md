@@ -1,46 +1,50 @@
-# Déploiement de recette (Vercel + MongoDB Atlas)
+# Déploiement de recette (Vercel + Supabase Postgres)
 
-Cette recette utilise une base indépendante. Elle ne reprend pas les données du projet Emergent.
+## 1. Créer et préparer Supabase
 
-## 1. Créer la base
+Créer un projet Supabase dédié à la recette. Dans **SQL Editor**, exécuter le contenu de `supabase/migrations/20261206000000_postgres_jsonb_store.sql`.
 
-Créer un cluster Atlas Free, un utilisateur MongoDB réservé à la recette et une base nommée `baobab_recette`. Récupérer l’URI MongoDB dans Atlas et la conserver comme secret. Ne pas la committer dans Git.
+Dans **Connect**, copier l’URI PostgreSQL du **Transaction pooler**. Remplacer le mot de passe de base de données et conserver cette URI comme secret `SUPABASE_DB_URL`. Le backend l’utilise directement avec TLS ; aucune clé Supabase n’est intégrée au frontend.
 
-Atlas Free convient à une petite recette, avec stockage et capacité limités. Vercel utilise des adresses de sortie variables ; l’accès réseau Atlas peut donc demander une règle réseau large. Si cette règle est nécessaire, utiliser uniquement cette base de recette, un compte à mot de passe long et sans privilège d’administration Atlas, et ne jamais réutiliser ce compte ailleurs.
+La table `app_documents` héberge les entités de l’application au format JSONB. Les règles d’isolation CLIENT/OPERATOR/ADMIN restent vérifiées dans FastAPI. RLS est activé et les rôles navigateur n’ont aucun accès à la table.
 
 ## 2. Déployer l’API
 
 Utiliser la branche `codex/deploiement-recette-vercel` pour la recette. Conserver `main` comme branche de Production : Vercel traite les autres branches comme des déploiements Preview.
 
-Créer un projet Vercel relié au même dépôt GitHub, avec `backend` comme Root Directory. La fonction FastAPI est exportée par `server.py`; Vercel détecte le runtime Python et installe les dépendances de `backend/requirements.txt`.
+Créer un projet Vercel relié au même dépôt GitHub, avec `backend` comme Root Directory. La fonction FastAPI est exportée par `server.py`; Vercel installe les dépendances de `backend/requirements.txt`.
 
 Variables obligatoires dans les environnements Vercel Preview et Production du projet API :
 
-- `MONGO_URL` : URI Atlas de la base de recette.
-- `DB_NAME` : `baobab_recette`.
+- `SUPABASE_DB_URL` : URI PostgreSQL du Transaction pooler.
+- `SUPABASE_POOL_SIZE` : `1` pour les fonctions serverless.
 - `JWT_SECRET` : valeur aléatoire longue, propre à la recette.
 - `ADMIN_EMAIL`, `ADMIN_PASSWORD` : identifiants de l’administrateur de recette.
 - `OPERATOR_EMAIL`, `OPERATOR_PASSWORD` : identifiants opérateur de recette.
-- `SEED_CLIENT_PASSWORD` : mot de passe aléatoire des deux clients de démonstration créés par le seed.
-- `CORS_ORIGINS` : origine exacte du frontend Vercel, par exemple `https://baobab-recette.vercel.app` (sans slash final).
+- `SEED_CLIENT_PASSWORD` : mot de passe des deux clients de démonstration créés par le seed.
+- `CORS_ORIGINS` : origine exacte du frontend Vercel, sans slash final.
 - `FRONTEND_URL` : même URL du frontend, utilisée pour construire les liens e-mail.
 
-Le backend exécute `run_seed()` au démarrage. Les comptes de démonstration Awa et Koffi sont donc créés avec `SEED_CLIENT_PASSWORD`.
+Le backend initialise les index applicatifs et les données de référence au démarrage. Il crée les comptes de démonstration Awa et Koffi avec `SEED_CLIENT_PASSWORD`.
 
-Variables facultatives selon les fonctions utilisées : `APPLE_CLIENT_ID`, `APPLE_REDIRECT_URI`, `EMERGENT_EMAIL_KEY`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `PAYMENT_WEBHOOK_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Le paiement reste simulé dans cette application et le service d’e-mail utilise encore l’intégration Emergent.
-
-Après le premier déploiement, noter le domaine stable de l’API Vercel, par exemple `https://baobab-api.vercel.app`.
+Variables OAuth : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `APPLE_CLIENT_ID`, `APPLE_REDIRECT_URI`. Enregistrer les URI de callback exactes dans les consoles Google et Apple. Les notifications e-mail restent désactivées tant qu'un fournisseur n'a pas été choisi et configuré. Autres variables facultatives : `EMAIL_FROM_NAME`, `EMAIL_FROM_ADDRESS`, `EMAIL_REPLY_TO`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
 
 ## 3. Déployer le frontend
 
 Créer un second projet Vercel relié au même dépôt, avec `frontend` comme Root Directory. Framework : Create React App. Commande de build : `npm run build`. Dossier de sortie : `build`.
 
-Ajouter `REACT_APP_BACKEND_URL` avec le domaine stable de l’API, sans `/api` final, par exemple `https://baobab-api.vercel.app`. Cette variable est incorporée au bundle au moment du build ; redéployer le frontend après l’avoir modifiée.
+Ajouter `REACT_APP_BACKEND_URL` avec le domaine stable de l’API, sans `/api` final. Cette variable est incorporée au bundle au moment du build ; redéployer le frontend après l’avoir modifiée.
 
 Le fichier `frontend/vercel.json` réécrit les routes client vers `index.html` pour préserver le routage React.
 
-## 4. Vérifier la recette
+## 4. Démarrage local
 
-Ouvrir `https://<domaine-api>/api/` (réponse attendue : `{"service":"Baobab Transit API","status":"ok"}`), puis le frontend. Vérifier inscription, connexion, ouverture de l’espace client et chargement des tarifs. Le paiement affiché est une simulation, pas un encaissement réel.
+Copier `backend/.env.example` vers `backend/.env`, renseigner l’URI PostgreSQL Supabase et les variables secrètes. Exécuter la migration SQL une fois, puis lancer l’API depuis `backend` avec `uvicorn server:app --reload --port 8000`.
 
-Ne pas utiliser cette recette pour des données réelles. Le forfait gratuit Vercel Hobby est réservé à l’usage personnel/non commercial selon les conditions Vercel ; vérifier l’éligibilité du projet avant de le publier.
+Créer `frontend/.env.local` avec `REACT_APP_BACKEND_URL=http://localhost:8000`, installer les dépendances et lancer `npm start`.
+
+## 5. Vérifier la recette
+
+Ouvrir `/api/` sur le domaine de l’API (réponse attendue : `{"service":"Baobab Transit API","status":"ok"}`), puis le frontend. Vérifier inscription, connexion, ouverture de l’espace client et chargement des tarifs.
+
+Ne pas utiliser cette recette pour des données réelles. Vérifier les conditions du forfait Vercel utilisé avant de publier le projet.

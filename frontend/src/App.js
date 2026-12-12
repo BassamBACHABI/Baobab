@@ -1,5 +1,5 @@
 import "@/App.css";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { AuthProvider } from "@/context/AuthContext";
 import { Toaster } from "@/components/ui/sonner";
@@ -8,13 +8,12 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import ClientLayout from "@/components/layout/ClientLayout";
 import AdminLayout from "@/components/layout/AdminLayout";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
-import AuthCallback from "@/components/auth/AuthCallback";
 
 import Landing from "@/pages/Landing";
 import Login from "@/pages/Login";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
-import AppleReturn from "@/pages/AppleReturn";
+import SocialReturn from "@/pages/SocialReturn";
 import NotFound from "@/pages/NotFound";
 import ClientHome from "@/pages/client/ClientHome";
 import ClientParcels from "@/pages/client/ClientParcels";
@@ -29,6 +28,7 @@ import ClientProfile from "@/pages/client/ClientProfile";
 import AdminDashboard from "@/pages/admin/AdminDashboard";
 import AdminClients from "@/pages/admin/AdminClients";
 import AdminParcels from "@/pages/admin/AdminParcels";
+import AdminPackageDetail from "@/pages/admin/AdminPackageDetail";
 import AdminShipments from "@/pages/admin/AdminShipments";
 import AdminShipmentDetail from "@/pages/admin/AdminShipmentDetail";
 import AdminProxy from "@/pages/admin/AdminProxy";
@@ -37,18 +37,13 @@ import AdminSupport from "@/pages/admin/AdminSupport";
 import AdminSettings from "@/pages/admin/AdminSettings";
 
 function AppRoutes() {
-  const location = useLocation();
-
-  // Détection du retour OAuth Google (fragment #session_id=...) — lu depuis useLocation().hash
-  if (location.hash?.includes("session_id=")) return <AuthCallback />;
-
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
-      <Route path="/auth/apple-return" element={<AppleReturn />} />
+      <Route path="/auth/social-return" element={<SocialReturn />} />
 
       <Route element={<ProtectedRoute />}>
         <Route path="/client" element={<ClientLayout />}>
@@ -70,6 +65,7 @@ function AppRoutes() {
           <Route index element={<AdminDashboard />} />
           <Route path="clients" element={<AdminClients />} />
           <Route path="parcels" element={<AdminParcels />} />
+          <Route path="parcels/:id" element={<AdminPackageDetail />} />
           <Route path="shipments" element={<AdminShipments />} />
           <Route path="shipments/:id" element={<AdminShipmentDetail />} />
           <Route path="proxy" element={<AdminProxy />} />

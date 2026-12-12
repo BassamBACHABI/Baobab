@@ -9,8 +9,6 @@ from accounts import create_account, gen_customer_reference
 async def create_indexes():
     await db.auth_users.create_index("email", unique=True)
     await db.user_roles.create_index([("user_id", 1), ("role", 1)], unique=True)
-    await db.user_sessions.create_index("session_token", unique=True)
-    await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
     await db.login_attempts.create_index("identifier", unique=True)
     await db.password_reset_tokens.create_index("token", unique=True)
     await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)
@@ -151,34 +149,37 @@ async def seed_reference():
 
 
 async def seed_users():
-    admin_email = os.environ["ADMIN_EMAIL"].lower()
-    if not await db.auth_users.find_one({"email": admin_email}):
+    admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    admin_password = os.environ.get("ADMIN_PASSWORD")
+    if admin_email and admin_password and not await db.auth_users.find_one({"email": admin_email}):
         await create_account(
-            email=admin_email, password=os.environ["ADMIN_PASSWORD"],
-            first_name="Bassam", last_name="Bachabi", role="ADMIN",
+            email=admin_email, password=admin_password,
+            first_name="Administrateur", last_name="Baobab", role="ADMIN",
             with_forwarding=False,
         )
 
-    op_email = os.environ["OPERATOR_EMAIL"].lower()
-    if not await db.auth_users.find_one({"email": op_email}):
+    op_email = os.environ.get("OPERATOR_EMAIL", "").strip().lower()
+    op_password = os.environ.get("OPERATOR_PASSWORD")
+    if op_email and op_password and not await db.auth_users.find_one({"email": op_email}):
         await create_account(
-            email=op_email, password=os.environ["OPERATOR_PASSWORD"],
+            email=op_email, password=op_password,
             first_name="Opérateur", last_name="Lille", role="OPERATOR",
             with_forwarding=False,
         )
 
-    client_pwd = os.environ["SEED_CLIENT_PASSWORD"]
-    clients = [
-        ("awa@example.com", "Awa", "Sossou"),
-        ("koffi@example.com", "Koffi", "Adjovi"),
-    ]
-    for email, first, last in clients:
-        if not await db.auth_users.find_one({"email": email}):
-            await create_account(
-                email=email, password=client_pwd,
-                first_name=first, last_name=last, phone="+22990000000",
-                role="CLIENT", with_forwarding=True,
-            )
+    client_pwd = os.environ.get("SEED_CLIENT_PASSWORD")
+    if client_pwd:
+        clients = [
+            ("awa@example.com", "Awa", "Sossou"),
+            ("koffi@example.com", "Koffi", "Adjovi"),
+        ]
+        for email, first, last in clients:
+            if not await db.auth_users.find_one({"email": email}):
+                await create_account(
+                    email=email, password=client_pwd,
+                    first_name=first, last_name=last, phone="+22990000000",
+                    role="CLIENT", with_forwarding=True,
+                )
 
 
 async def seed_sample_package():

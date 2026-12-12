@@ -17,9 +17,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    // Retour d'OAuth Google -> AuthCallback fait l'échange, on ne vérifie pas ici.
-    if (window.location.hash?.includes("session_id=")) return;
-    // Vérifie la session via /auth/me (jeton Bearer localStorage OU cookie de session).
+    // Vérifie la session via /auth/me avec le jeton local.
     checkAuth();
   }, [checkAuth]);
 
@@ -37,17 +35,9 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const handleGoogleCallback = async (sessionId) => {
-    const { data } = await api.post("/auth/google/session", { session_id: sessionId });
-    if (data.session_token) localStorage.setItem("baobab_token", data.session_token);
-    setUser(data.user);
-    return data.user;
-  };
-
-  const loginWithGoogle = () => {
-    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    const redirectUrl = window.location.origin + "/client";
-    window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+  const loginWithGoogle = async () => {
+    const { data } = await api.get("/auth/google/start");
+    window.location.href = data.authorization_url;
   };
 
   const loginWithApple = async () => {
@@ -71,7 +61,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, setUser, login, register, logout, loginWithGoogle, loginWithApple, forgotPassword, resetPassword, handleGoogleCallback }}
+      value={{ user, setUser, login, register, logout, loginWithGoogle, loginWithApple, forgotPassword, resetPassword }}
     >
       {children}
     </AuthContext.Provider>

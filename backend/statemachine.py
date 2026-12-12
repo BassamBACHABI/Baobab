@@ -1,7 +1,5 @@
 from fastapi import HTTPException
-from bson import ObjectId
-
-from core import now_utc, serialize
+from core import now_utc, serialize, oid
 from db import db
 
 # ---- Transitions autorisées (codes EN) ----
@@ -34,7 +32,8 @@ SHIPMENT_TRANSITIONS = {
 }
 
 PAYMENT_TRANSITIONS = {
-    "PENDING": ["AUTHORIZED", "PAID", "FAILED", "CANCELLED"],
+    "PENDING": ["SUBMITTED", "CANCELLED"],
+    "SUBMITTED": ["PAID", "FAILED"],
     "AUTHORIZED": ["PAID", "FAILED", "CANCELLED"],
     "PAID": ["REFUNDED"],
     "FAILED": [],
@@ -73,7 +72,7 @@ STATUS_LABELS = {
         "DELIVERED": "Livré", "INCIDENT": "Incident",
     },
     "PAYMENT": {
-        "PENDING": "En attente", "AUTHORIZED": "Autorisé", "PAID": "Payé",
+        "PENDING": "Preuve attendue", "SUBMITTED": "Preuve à vérifier", "AUTHORIZED": "Autorisé", "PAID": "Payé",
         "FAILED": "Échoué", "REFUNDED": "Remboursé", "CANCELLED": "Annulé",
     },
     "PROXY_ORDER": {
@@ -105,7 +104,7 @@ async def transition_status(entity_type, entity_id, to_status, actor_id, reason=
         raise HTTPException(status_code=400, detail="Type d'entité inconnu")
     coll_name, table = MACHINES[entity_type]
     coll = db[coll_name]
-    doc = await coll.find_one({"_id": ObjectId(entity_id)})
+    doc = await coll.find_one({"_id": oid(entity_id)})
     if not doc:
         raise HTTPException(status_code=404, detail="Entité introuvable")
 
@@ -120,7 +119,7 @@ async def transition_status(entity_type, entity_id, to_status, actor_id, reason=
         )
 
     await coll.update_one(
-        {"_id": ObjectId(entity_id)},
+        {"_id": oid(entity_id)},
         {"$set": {"status": to_status, "updated_at": now_utc()}},
     )
     await db.status_history.insert_one(

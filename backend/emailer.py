@@ -2,7 +2,6 @@ import os
 import re
 import ipaddress
 import logging
-import httpx
 from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urlparse
@@ -14,9 +13,6 @@ from core import now_utc, oid
 load_dotenv()
 logger = logging.getLogger("baobab.email")
 
-# Proxy e-mail géré par Emergent. Constante (jamais lue depuis l'env) pour survivre au déploiement.
-EMAIL_BASE_URL = "https://integrations.emergentagent.com"
-EMAIL_KEY = os.environ.get("EMERGENT_EMAIL_KEY", "")
 EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "Baobab Transit")
 EMAIL_REPLY_TO = os.environ.get("EMAIL_REPLY_TO")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "")
@@ -97,19 +93,9 @@ def _assert_safe_email(subject: str, html: str) -> None:
 
 async def send_email(*, to: str, subject: str, html: str) -> str | None:
     _assert_safe_email(subject, html)
-    if not EMAIL_KEY:
-        raise RuntimeError("EMERGENT_EMAIL_KEY manquant")
-    payload = {"to": [to], "subject": subject, "html": html, "from_name": EMAIL_FROM_NAME}
-    if EMAIL_REPLY_TO:
-        payload["contact_email"] = EMAIL_REPLY_TO
-    async with httpx.AsyncClient(timeout=30) as client:
-        resp = await client.post(
-            f"{EMAIL_BASE_URL}/api/v1/email/send",
-            headers={"X-Email-Key": EMAIL_KEY},
-            json=payload,
-        )
-    resp.raise_for_status()
-    return resp.json().get("id")
+    # A mail provider must be selected and explicitly configured before customer
+    # notification emails are sent outside this application.
+    raise RuntimeError("Aucun fournisseur d'e-mail n'est configuré.")
 
 
 # ============ Modèles français (marque Baobab Cargo) ============

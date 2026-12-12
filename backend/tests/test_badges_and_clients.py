@@ -82,7 +82,7 @@ class TestMeBadges:
         r = requests.get(f"{API}/me/badges", headers=_h(tokens["awa"]), timeout=15)
         assert r.status_code == 200
         d = r.json()
-        assert "support" in d and "proxy" in d
+        assert "support" in d and "proxy" in d and "parcels" in d
         assert isinstance(d["support"], int) and isinstance(d["proxy"], int)
 
     def test_client_support_badge_flow(self, tokens):

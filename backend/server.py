@@ -17,11 +17,11 @@ from starlette.middleware.cors import CORSMiddleware
 from db import db
 from core import now_utc, serialize, to_money, to_decimal, oid
 from models import (
-    RegisterIn, LoginIn, GoogleSessionIn, ProfileUpdate, AddressIn,
+    RegisterIn, LoginIn, ProfileUpdate, AddressIn,
     CountryIn, HubIn, CarrierIn, ZoneIn, TariffIn, SettingIn,
     PackageIn, WeighIn, PackageItemIn, TransitionIn, ShipmentIn, TrackingIn,
     PaymentIn, CostIn, ForgotIn, ResetIn, DeclareIn, ReceiveIn, AttachIn,
-    QuoteIn, ShipmentUpdateIn, WebhookIn, SimulateIn, PrefIn,
+    QuoteIn, ShipmentUpdateIn, PrefIn,
     PushSubscribeIn, PushUnsubscribeIn, ProxyOrderIn, ProxyReceiveIn,
     ProxyHubIn, ProxyShipIn, SupportMsgIn, TariffUpdateIn,
 )
@@ -29,12 +29,11 @@ from security import (
     verify_password, hash_password, create_access_token, get_current_user, require_roles,
     check_lockout, record_failure, clear_attempts, is_admin, is_staff,
 )
-from accounts import create_account, ensure_google_user, ensure_social_user, gen_reference
+from accounts import create_account, ensure_social_user, gen_reference
 from statemachine import (
     transition_status, write_audit, STATUS_LABELS,
     PACKAGE_TRANSITIONS, SHIPMENT_TRANSITIONS, PAYMENT_TRANSITIONS,
 )
-from payments_provider import provider as pay_provider
 from emailer import notify_event
 from push import push_to_user
 from seed import run_seed
@@ -49,14 +48,17 @@ logger = logging.getLogger("baobab")
 app = FastAPI(title="Baobab Transit API")
 api = APIRouter(prefix="/api")
 
-EMERGENT_SESSION_URL = "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data"
-
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "")
 APPLE_CLIENT_ID = os.environ.get("APPLE_CLIENT_ID", "")
 APPLE_REDIRECT_URI = os.environ.get("APPLE_REDIRECT_URI", "")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "")
 APPLE_ISSUER = "https://appleid.apple.com"
+GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 
 _jwks_client = None
+_google_jwks_client = None
 
 
 def _apple_jwks():
@@ -64,6 +66,13 @@ def _apple_jwks():
     if _jwks_client is None:
         _jwks_client = PyJWKClient("https://appleid.apple.com/auth/keys")
     return _jwks_client
+
+
+def _google_jwks():
+    global _google_jwks_client
+    if _google_jwks_client is None:
+        _google_jwks_client = PyJWKClient("https://www.googleapis.com/oauth2/v3/certs")
+    return _google_jwks_client
 
 
 # ============ Helpers ============
@@ -143,44 +152,69 @@ async def login(body: LoginIn, request: Request):
     return {"access_token": token, "token_type": "bearer", "user": public_user(user)}
 
 
-@api.post("/auth/google/session")
-async def google_session(body: GoogleSessionIn, request: Request, response: Response):
-    # REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    session_id = body.session_id or request.headers.get("X-Session-ID")
-    if not session_id:
-        raise HTTPException(status_code=400, detail="session_id manquant")
+@api.get("/auth/google/start")
+async def google_start():
+    if not all((GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI)):
+        raise HTTPException(status_code=503, detail="La connexion Google n'est pas encore configurée.")
+    state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    await db.apple_states.insert_one({
+        "provider": "google", "state": state, "nonce": nonce,
+        "expires_at": now_utc() + timedelta(minutes=10),
+    })
+    params = {
+        "client_id": GOOGLE_CLIENT_ID, "redirect_uri": GOOGLE_REDIRECT_URI,
+        "response_type": "code", "scope": "openid email profile",
+        "state": state, "nonce": nonce, "prompt": "select_account",
+    }
+    return {"authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params)}
+
+
+@api.get("/auth/google/callback")
+async def google_callback(code: str, state: str):
+    tx = await db.apple_states.find_one_and_delete({"state": state, "provider": "google"})
+    if not tx:
+        raise HTTPException(status_code=400, detail="Paramètre state invalide ou expiré")
+    exp = tx["expires_at"]
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp < now_utc():
+        raise HTTPException(status_code=400, detail="Session Google expirée")
+
     try:
-        r = await asyncio.to_thread(
-            lambda: requests.get(
-                EMERGENT_SESSION_URL,
-                headers={"X-Session-ID": session_id},
-                timeout=15,
-            )
+        response = await asyncio.to_thread(
+            requests.post,
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code, "client_id": GOOGLE_CLIENT_ID,
+                "client_secret": GOOGLE_CLIENT_SECRET, "redirect_uri": GOOGLE_REDIRECT_URI,
+                "grant_type": "authorization_code",
+            },
+            timeout=15,
         )
-        r.raise_for_status()
-        data = r.json()
+        response.raise_for_status()
+        id_token = response.json()["id_token"]
+        signing_key = await asyncio.to_thread(_google_jwks().get_signing_key_from_jwt, id_token)
+        claims = jwt.decode(
+            id_token, signing_key.key, algorithms=["RS256"], audience=GOOGLE_CLIENT_ID,
+            options={"require": ["exp", "iat", "iss", "aud", "sub", "nonce"]},
+        )
+        if claims.get("iss") not in GOOGLE_ISSUERS or claims.get("nonce") != tx["nonce"]:
+            raise ValueError("Invalid Google token claims")
+        if not claims.get("email_verified") or not claims.get("email"):
+            raise ValueError("Google account email is not verified")
     except Exception:
-        raise HTTPException(status_code=401, detail="Session Google invalide ou expirée.")
+        raise HTTPException(status_code=401, detail="La vérification Google a échoué. Réessayez.")
 
     uid = await ensure_social_user(
-        provider="google", sub=str(data.get("id") or data["email"]),
-        email=data["email"], name=data.get("name", ""), picture=data.get("picture"),
+        provider="google", sub=claims["sub"], email=claims["email"],
+        name=claims.get("name"), picture=claims.get("picture"),
     )
-    session_token = data["session_token"]
-    await db.user_sessions.insert_one(
-        {
-            "user_id": uid,
-            "session_token": session_token,
-            "expires_at": now_utc() + timedelta(days=7),
-            "created_at": now_utc(),
-        }
+    roles = [r["role"] async for r in db.user_roles.find({"user_id": uid})]
+    dest = "/admin" if ("ADMIN" in roles or "OPERATOR" in roles) else "/client"
+    token = create_access_token(uid)
+    return RedirectResponse(
+        url=f"{FRONTEND_URL}/auth/social-return?token={token}&dest={dest}", status_code=303
     )
-    response.set_cookie(
-        key="session_token", value=session_token, httponly=True,
-        secure=True, samesite="none", max_age=7 * 24 * 3600, path="/",
-    )
-    user = await _current(uid)
-    return {"session_token": session_token, "user": public_user(user)}
 
 
 @api.get("/auth/me")
@@ -189,16 +223,8 @@ async def me(user=Depends(get_current_user)):
 
 
 @api.post("/auth/logout")
-async def logout(request: Request, response: Response):
-    # Best-effort : ne nécessite pas de jeton valide (un jeton expiré doit tout de même pouvoir se déconnecter).
-    raw = request.cookies.get("session_token")
-    if not raw:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            raw = auth_header[7:]
-    if raw:
-        await db.user_sessions.delete_one({"session_token": raw})
-    response.delete_cookie("session_token", path="/")
+async def logout(response: Response):
+    response.delete_cookie("access_token", path="/")
     return {"ok": True}
 
 
@@ -241,7 +267,7 @@ async def apple_start():
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     await db.apple_states.insert_one({
-        "state": state, "nonce": nonce, "expires_at": now_utc() + timedelta(minutes=10),
+        "provider": "apple", "state": state, "nonce": nonce, "expires_at": now_utc() + timedelta(minutes=10),
     })
     params = {
         "client_id": APPLE_CLIENT_ID, "redirect_uri": APPLE_REDIRECT_URI,
@@ -259,7 +285,7 @@ async def apple_callback(request: Request):
     if not id_token or not state:
         raise HTTPException(status_code=400, detail="Réponse Apple incomplète")
 
-    tx = await db.apple_states.find_one_and_delete({"state": state})
+    tx = await db.apple_states.find_one_and_delete({"state": state, "provider": "apple"})
     if not tx:
         raise HTTPException(status_code=400, detail="Paramètre state invalide ou déjà utilisé")
     exp = tx["expires_at"]
@@ -295,15 +321,11 @@ async def apple_callback(request: Request):
         provider="apple", sub=claims["sub"], email=claims.get("email"),
         name=name or None, picture=None,
     )
-    token = secrets.token_urlsafe(32)
-    await db.user_sessions.insert_one({
-        "user_id": uid, "session_token": token,
-        "expires_at": now_utc() + timedelta(days=7), "created_at": now_utc(),
-    })
+    token = create_access_token(uid)
     roles = [r["role"] async for r in db.user_roles.find({"user_id": uid})]
     dest = "/admin" if ("ADMIN" in roles or "OPERATOR" in roles) else "/client"
     return RedirectResponse(
-        url=f"{FRONTEND_URL}/auth/apple-return?token={token}&dest={dest}", status_code=303
+        url=f"{FRONTEND_URL}/auth/social-return?token={token}&dest={dest}", status_code=303
     )
 
 
@@ -430,6 +452,45 @@ async def public_tariffs():
     docs.sort(key=lambda t: float(t.get("min_weight_kg") or 0))
     return [{"min_weight_kg": t.get("min_weight_kg"), "max_weight_kg": t.get("max_weight_kg"),
              "price_per_kg": t.get("price_per_kg"), "fixed_fee": t.get("fixed_fee")} for t in docs]
+
+
+@api.get("/public/pricing")
+async def public_pricing():
+    tariff_docs = await db.tariffs.find({
+        "destination_country_code": "BJ",
+        "transport_mode": "AIR",
+        "active": True,
+    }).to_list(100)
+    tariffs = serialize(tariff_docs)
+    tariffs.sort(key=lambda t: float(t.get("min_weight_kg") or 0))
+
+    zone_docs = await db.delivery_zones.find({"active": True}).to_list(100)
+    zones = serialize(zone_docs)
+    zones.sort(key=lambda z: (z.get("city") or "", z.get("delivery_mode") or ""))
+
+    return {
+        "tariffs": [
+            {
+                "min_weight_kg": tariff.get("min_weight_kg"),
+                "max_weight_kg": tariff.get("max_weight_kg"),
+                "price_per_kg": tariff.get("price_per_kg"),
+                "fixed_fee": tariff.get("fixed_fee"),
+            }
+            for tariff in tariffs
+        ],
+        "delivery_zones": [
+            {
+                "id": zone.get("id"),
+                "name": zone.get("name"),
+                "city": zone.get("city"),
+                "delivery_mode": zone.get("delivery_mode"),
+                "fee_xof": zone.get("fee_xof"),
+            }
+            for zone in zones
+        ],
+        "eur_xof_rate": str(await get_setting("eur_xof_rate", 655.957)),
+        "volumetric_divisor": int(await get_setting("volumetric_divisor", 5000)),
+    }
 
 
 @api.get("/settings")
@@ -719,18 +780,71 @@ async def start_payment(sid: str, user=Depends(get_current_user)):
     ship = await db.shipments.find_one({"_id": oid(sid)})
     if not ship or ship.get("user_id") != user["id"]:
         raise HTTPException(status_code=404, detail="Expédition introuvable")
-    existing = await db.payments.find_one({"shipment_id": sid, "status": {"$in": ["PENDING", "AUTHORIZED", "PAID"]}})
+    if ship.get("status") != "AWAITING_PAYMENT":
+        raise HTTPException(status_code=409, detail="Cette expédition n'attend pas de paiement")
+    existing = await db.payments.find_one({"shipment_id": sid, "status": {"$in": ["PENDING", "SUBMITTED", "AUTHORIZED", "PAID"]}})
     if existing:
-        return serialize(existing)
+        return _payment_public(existing)
     doc = {
-        "user_id": user["id"], "shipment_id": sid, "order_id": None, "provider": pay_provider.name,
-        "transaction_reference": None, "amount": ship.get("cost_xof"), "currency": "XOF",
+        "user_id": user["id"], "shipment_id": sid, "order_id": None, "provider": "MANUAL",
+        "payment_method": None, "transaction_reference": None, "amount": ship.get("cost_xof"), "currency": "XOF",
+        "proof_data": None, "proof_content_type": None, "proof_submitted_at": None,
         "status": "PENDING", "paid_at": None, "created_at": now_utc(),
     }
     res = await db.payments.insert_one(doc)
-    checkout = pay_provider.initiate(str(res.inserted_id), _q2(to_decimal(ship.get("cost_xof")) or 0), "XOF")
-    await db.payments.update_one({"_id": res.inserted_id}, {"$set": {"transaction_reference": checkout["checkout_ref"]}})
-    return serialize(await db.payments.find_one({"_id": res.inserted_id}))
+    return _payment_public(await db.payments.find_one({"_id": res.inserted_id}))
+
+
+def _payment_public(payment):
+    if not payment:
+        return None
+    payment = serialize(payment)
+    payment.pop("proof_data", None)
+    return payment
+
+
+PAYMENT_PROOF_LIMIT = 8 * 1024 * 1024
+PAYMENT_PROOF_TYPES = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
+
+
+def _valid_payment_proof(data: bytes, content_type: str) -> bool:
+    signatures = {
+        "image/jpeg": data.startswith(b"\xff\xd8\xff"),
+        "image/png": data.startswith(b"\x89PNG\r\n\x1a\n"),
+        "image/webp": len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+        "application/pdf": data.startswith(b"%PDF-"),
+    }
+    return signatures.get(content_type, False)
+
+
+@api.post("/me/payments/{pid}/proof")
+async def submit_payment_proof(pid: str, method: str = Form(...), file: UploadFile = File(...), user=Depends(get_current_user)):
+    payment = await db.payments.find_one({"_id": oid(pid)})
+    if not payment or payment.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Paiement introuvable")
+    if payment.get("status") not in ("PENDING", "SUBMITTED"):
+        raise HTTPException(status_code=409, detail="Ce paiement ne peut plus recevoir de justificatif")
+    if method not in ("WERO", "PAYPAL", "IBAN"):
+        raise HTTPException(status_code=422, detail="Mode de paiement invalide")
+    content_type = file.content_type or ""
+    if content_type not in PAYMENT_PROOF_TYPES:
+        raise HTTPException(status_code=415, detail="Formats acceptés : JPG, PNG, WebP ou PDF")
+    data = await file.read(PAYMENT_PROOF_LIMIT + 1)
+    if len(data) > PAYMENT_PROOF_LIMIT:
+        raise HTTPException(status_code=413, detail="Le justificatif dépasse 8 Mo")
+    if not _valid_payment_proof(data, content_type):
+        raise HTTPException(status_code=415, detail="Le fichier ne correspond pas au format annoncé")
+    result = await db.payments.update_one(
+        {"_id": oid(pid), "user_id": user["id"], "status": {"$in": ["PENDING", "SUBMITTED"]}},
+        {"$set": {"payment_method": method, "proof_data": base64.b64encode(data).decode("ascii"),
+                  "proof_content_type": content_type, "proof_submitted_at": now_utc(), "status": "SUBMITTED"}},
+    )
+    if not result.modified_count:
+        raise HTTPException(status_code=409, detail="Impossible d'enregistrer ce justificatif")
+    await db.status_history.insert_one({"entity_type": "PAYMENT", "entity_id": pid, "from_status": payment.get("status"), "to_status": "SUBMITTED", "actor_id": user["id"], "reason": "Justificatif transmis", "created_at": now_utc()})
+    audit_before = {key: payment.get(key) for key in ("status", "payment_method", "proof_content_type", "proof_submitted_at")}
+    await write_audit(user["id"], "PAYMENT_PROOF_SUBMIT", "PAYMENT", pid, audit_before, {"payment_method": method, "proof_content_type": content_type, "proof_submitted_at": now_utc()})
+    return _payment_public(await db.payments.find_one({"_id": oid(pid)}))
 
 
 async def _process_payment(payment_id, result, actor):
@@ -740,7 +854,7 @@ async def _process_payment(payment_id, result, actor):
     if p["status"] in ("PAID", "FAILED", "REFUNDED", "CANCELLED"):
         return {"status": p["status"], "idempotent": True}
     if result == "success":
-        await transition_status("PAYMENT", payment_id, "PAID", actor, "Confirmation prestataire")
+        await transition_status("PAYMENT", payment_id, "PAID", actor, "Paiement vérifié par l’équipe")
         await db.payments.update_one({"_id": oid(payment_id)}, {"$set": {"paid_at": now_utc()}})
         sid = p.get("shipment_id")
         if sid:
@@ -772,49 +886,14 @@ async def _process_payment(payment_id, result, actor):
     return {"status": "FAILED"}
 
 
-@api.post("/payments/webhook")
-async def payment_webhook(body: WebhookIn, request: Request):
-    if not pay_provider.verify_webhook(request.headers.get("X-Webhook-Secret", "")):
-        raise HTTPException(status_code=401, detail="Signature de webhook invalide")
-    return await _process_payment(body.payment_id, body.result, "system")
-
-
-@api.post("/me/payments/{pid}/simulate")
-async def simulate_payment(pid: str, body: SimulateIn, user=Depends(get_current_user)):
-    p = await db.payments.find_one({"_id": oid(pid)})
-    if not p or p.get("user_id") != user["id"]:
-        raise HTTPException(status_code=404, detail="Paiement introuvable")
-    # Le navigateur déclenche la simulation ; la confirmation est traitée côté serveur (jamais PAID par le client).
-    return await _process_payment(pid, body.result, "system")
-
-
 @api.get("/me/payments")
 async def my_payments(user=Depends(get_current_user)):
-    return serialize(await db.payments.find({"user_id": user["id"]}).sort("created_at", -1).to_list(200))
+    return [_payment_public(p) for p in await db.payments.find({"user_id": user["id"]}).sort("created_at", -1).to_list(200)]
 
 
 @api.post("/me/payments")
 async def create_my_payment(body: PaymentIn, user=Depends(get_current_user)):
-    # Un client ne peut PAS créer un paiement PAID — statut forcé à PENDING.
-    if not body.shipment_id:
-        raise HTTPException(status_code=400, detail="shipment_id requis")
-    ship = await db.shipments.find_one({"_id": oid(body.shipment_id)})
-    if not ship or ship.get("user_id") != user["id"]:
-        raise HTTPException(status_code=404, detail="Expédition introuvable")
-    doc = {
-        "user_id": user["id"],
-        "shipment_id": body.shipment_id,
-        "order_id": None,
-        "provider": body.provider,
-        "transaction_reference": body.transaction_reference,
-        "amount": to_money(body.amount),
-        "currency": body.currency,
-        "status": "PENDING",
-        "paid_at": None,
-        "created_at": now_utc(),
-    }
-    res = await db.payments.insert_one(doc)
-    return serialize(await db.payments.find_one({"_id": res.inserted_id}))
+    raise HTTPException(status_code=410, detail="Utilisez la création de paiement depuis l'expédition et joignez un justificatif")
 
 
 # ============ PROXY SHOPPING (Phase 2) — client ============
@@ -847,7 +926,7 @@ async def my_proxy_order(pid: str, user=Depends(get_current_user)):
     if not doc or not await owns_or_staff(user, doc.get("user_id")):
         raise HTTPException(status_code=404, detail="Commande introuvable")
     out = serialize(doc)
-    out["payments"] = serialize(await db.payments.find({"order_id": pid}).sort("created_at", -1).to_list(50))
+    out["payments"] = [_payment_public(p) for p in await db.payments.find({"order_id": pid}).sort("created_at", -1).to_list(50)]
     out["history"] = serialize(await db.status_history.find({"entity_type": "PROXY_ORDER", "entity_id": pid}).sort("created_at", 1).to_list(200))
     return out
 
@@ -882,18 +961,17 @@ async def pay_proxy_order(pid: str, user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Commande introuvable")
     if po.get("status") != "QUOTED":
         raise HTTPException(status_code=409, detail="La commande n'a pas de devis à régler")
-    existing = await db.payments.find_one({"order_id": pid, "status": {"$in": ["PENDING", "AUTHORIZED", "PAID"]}})
+    existing = await db.payments.find_one({"order_id": pid, "status": {"$in": ["PENDING", "SUBMITTED", "AUTHORIZED", "PAID"]}})
     if existing:
-        return serialize(existing)
+        return _payment_public(existing)
     doc = {
-        "user_id": user["id"], "shipment_id": None, "order_id": pid, "provider": pay_provider.name,
-        "transaction_reference": None, "amount": po.get("total_xof"), "currency": "XOF",
+        "user_id": user["id"], "shipment_id": None, "order_id": pid, "provider": "MANUAL",
+        "payment_method": None, "transaction_reference": None, "amount": po.get("total_xof"), "currency": "XOF",
+        "proof_data": None, "proof_content_type": None, "proof_submitted_at": None,
         "status": "PENDING", "paid_at": None, "created_at": now_utc(),
     }
     res = await db.payments.insert_one(doc)
-    checkout = pay_provider.initiate(str(res.inserted_id), _q2(to_decimal(po.get("total_xof")) or 0), "XOF")
-    await db.payments.update_one({"_id": res.inserted_id}, {"$set": {"transaction_reference": checkout["checkout_ref"]}})
-    return serialize(await db.payments.find_one({"_id": res.inserted_id}))
+    return _payment_public(await db.payments.find_one({"_id": res.inserted_id}))
 
 
 @api.post("/me/proxy-orders/{pid}/ship-quote")
@@ -1034,7 +1112,8 @@ async def admin_badges(user=Depends(require_roles("ADMIN", "OPERATOR"))):
     proxy = 0
     if is_admin(user):
         proxy = await db.proxy_orders.count_documents({"status": {"$in": ["REQUESTED", "PAID"]}})
-    return {"support": support, "proxy": proxy}
+    parcels = await db.packages.count_documents({"status": {"$in": ["EXPECTED", "UNIDENTIFIED"]}})
+    return {"support": support, "proxy": proxy, "parcels": parcels}
 
 
 # ============ ADMIN : clients ============
@@ -1159,6 +1238,37 @@ async def admin_package_detail(pid: str, user=Depends(require_roles("ADMIN", "OP
     return out
 
 
+@api.delete("/admin/packages/{pid}")
+async def admin_delete_package(pid: str, user=Depends(require_roles("ADMIN"))):
+    package_id = oid(pid)
+    pkg = await db.packages.find_one({"_id": package_id})
+    if not pkg:
+        raise HTTPException(status_code=404, detail="Colis introuvable")
+
+    # Keep shipment history intact: a package referenced by any shipment cannot be deleted.
+    async for link in db.shipment_packages.find({"package_id": pid}):
+        raise HTTPException(
+            status_code=409,
+            detail="Ce colis est lié à une expédition. Il ne peut pas être supprimé tant que cette expédition le référence.",
+        )
+
+    await write_audit(
+        user["id"], "PACKAGE_DELETE", "PACKAGE", pid,
+        {key: pkg.get(key) for key in ("reference", "status", "user_id", "merchant_name")}, None,
+    )
+    related_rows = (
+        (db.package_photos, {"package_id": pid}),
+        (db.package_items, {"package_id": pid}),
+        (db.status_history, {"entity_type": "PACKAGE", "entity_id": pid}),
+        (db.notifications, {"entity_type": "PACKAGE", "entity_id": pid}),
+    )
+    for collection, query in related_rows:
+        async for related in collection.find(query):
+            await collection.delete_one({"_id": related["_id"]})
+    await db.packages.delete_one({"_id": package_id})
+    return {"ok": True, "id": pid}
+
+
 @api.get("/admin/expected")
 async def admin_expected_for_ref(customer_reference: str, user=Depends(require_roles("ADMIN", "OPERATOR"))):
     fwd = await db.forwarding_addresses.find_one({"customer_reference": customer_reference.strip().upper()})
@@ -1185,11 +1295,18 @@ async def admin_receive(body: ReceiveIn, user=Depends(require_roles("ADMIN", "OP
         fwd_id = str(fwd["_id"])
         hub_id = hub_id or fwd.get("hub_id")
 
-    weigh_set = None not in (body.weight_kg, body.length_cm, body.width_cm, body.height_cm)
+    dimensions = (body.length_cm, body.width_cm, body.height_cm)
+    has_dimensions = all(value is not None for value in dimensions)
+    if any(value is not None for value in dimensions) and not has_dimensions:
+        raise HTTPException(status_code=422, detail="Renseignez les trois dimensions ou aucune.")
     vol = billable = None
-    if weigh_set:
+    if body.weight_kg is not None or has_dimensions:
         divisor = int(await get_setting("volumetric_divisor", 5000))
-        vol, billable = _weigh(divisor, to_decimal(body.weight_kg), to_decimal(body.length_cm), to_decimal(body.width_cm), to_decimal(body.height_cm))
+        vol = (
+            (to_decimal(body.length_cm) * to_decimal(body.width_cm) * to_decimal(body.height_cm)) / Decimal(divisor)
+            if has_dimensions else None
+        )
+        billable = max(to_decimal(body.weight_kg) or Decimal("0"), vol or Decimal("0"))
     wf = {
         "weight_kg": to_money(body.weight_kg) if body.weight_kg is not None else None,
         "length_cm": to_money(body.length_cm) if body.length_cm is not None else None,
@@ -1346,7 +1463,7 @@ async def admin_shipment_detail(sid: str, user=Depends(require_roles("ADMIN"))):
     if ship.get("user_id"):
         prof = await db.profiles.find_one({"_id": oid(ship["user_id"])})
         out["client"] = serialize(prof) if prof else None
-    out["payments"] = serialize(await db.payments.find({"shipment_id": sid}).to_list(50))
+    out["payments"] = [_payment_public(p) for p in await db.payments.find({"shipment_id": sid}).to_list(50)]
     out["costs"] = serialize(await db.cost_records.find({"shipment_id": sid}).to_list(50))
     out["tracking"] = serialize(await db.tracking_events.find({"shipment_id": sid}).sort("occurred_at", 1).to_list(200))
     out["history"] = serialize(await db.status_history.find({"entity_type": "SHIPMENT", "entity_id": sid}).sort("created_at", 1).to_list(200))
@@ -1428,15 +1545,35 @@ async def admin_add_tracking(sid: str, body: TrackingIn, user=Depends(require_ro
 # ============ ADMIN uniquement : paiements & coûts (OPERATOR interdit) ============
 @api.get("/admin/payments")
 async def admin_payments(user=Depends(require_roles("ADMIN"))):
-    return serialize(await db.payments.find().sort("created_at", -1).to_list(500))
+    return [_payment_public(p) for p in await db.payments.find().sort("created_at", -1).to_list(500)]
+
+
+@api.get("/admin/payments/{pid}/proof")
+async def admin_payment_proof(pid: str, user=Depends(require_roles("ADMIN"))):
+    payment = await db.payments.find_one({"_id": oid(pid)})
+    if not payment or not payment.get("proof_data") or payment.get("proof_content_type") not in PAYMENT_PROOF_TYPES:
+        raise HTTPException(status_code=404, detail="Justificatif introuvable")
+    try:
+        data = base64.b64decode(payment["proof_data"], validate=True)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Justificatif illisible")
+    return Response(content=data, media_type=payment["proof_content_type"], headers={"Content-Disposition": "inline", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @api.post("/admin/payments/{pid}/transition")
 async def admin_payment_transition(pid: str, body: TransitionIn, user=Depends(require_roles("ADMIN"))):
-    frm, to = await transition_status("PAYMENT", pid, body.to_status, user["id"], body.reason)
-    if to == "PAID":
-        await db.payments.update_one({"_id": oid(pid)}, {"$set": {"paid_at": now_utc()}})
-    return serialize(await db.payments.find_one({"_id": oid(pid)}))
+    payment = await db.payments.find_one({"_id": oid(pid)})
+    if not payment:
+        raise HTTPException(status_code=404, detail="Paiement introuvable")
+    if body.to_status in ("PAID", "FAILED"):
+        if payment.get("status") != "SUBMITTED" or not payment.get("proof_data"):
+            raise HTTPException(status_code=409, detail="Un justificatif transmis est requis pour vérifier ce paiement")
+        result = await _process_payment(pid, "success" if body.to_status == "PAID" else "failure", user["id"])
+        review_before = {key: payment.get(key) for key in ("status", "payment_method", "proof_content_type", "proof_submitted_at")}
+        await write_audit(user["id"], "PAYMENT_REVIEW", "PAYMENT", pid, review_before, result)
+    else:
+        await transition_status("PAYMENT", pid, body.to_status, user["id"], body.reason)
+    return _payment_public(await db.payments.find_one({"_id": oid(pid)}))
 
 
 @api.get("/admin/cost-records")
@@ -1478,7 +1615,7 @@ async def admin_proxy_order(pid: str, user=Depends(require_roles("ADMIN"))):
         out["client"] = serialize(prof) if prof else None
         fwd = await db.forwarding_addresses.find_one({"user_id": doc["user_id"]})
         out["customer_reference"] = fwd["customer_reference"] if fwd else None
-    out["payments"] = serialize(await db.payments.find({"order_id": pid}).to_list(50))
+    out["payments"] = [_payment_public(p) for p in await db.payments.find({"order_id": pid}).to_list(50)]
     out["history"] = serialize(await db.status_history.find({"entity_type": "PROXY_ORDER", "entity_id": pid}).sort("created_at", 1).to_list(200))
     return out
 
@@ -1572,6 +1709,7 @@ async def admin_dashboard_metrics(user=Depends(require_roles("ADMIN", "OPERATOR"
     """Indicateurs opérationnels (visibles ADMIN + OPERATOR, aucun montant)."""
     ws = _week_start()
     received_week = await db.packages.count_documents({"received_at": {"$gte": ws}})
+    expected_packages = await db.packages.count_documents({"status": "EXPECTED"})
     to_identify = await db.packages.count_documents({"status": "UNIDENTIFIED"})
     in_stock = await db.packages.count_documents({"status": "STORED"})
     shipments_by_status = {}
@@ -1580,6 +1718,7 @@ async def admin_dashboard_metrics(user=Depends(require_roles("ADMIN", "OPERATOR"
         shipments_by_status[st] = shipments_by_status.get(st, 0) + 1
     return {
         "received_this_week": received_week,
+        "expected_packages": expected_packages,
         "to_identify": to_identify,
         "in_stock": in_stock,
         "shipments_by_status": shipments_by_status,
@@ -1589,10 +1728,11 @@ async def admin_dashboard_metrics(user=Depends(require_roles("ADMIN", "OPERATOR"
 @api.get("/admin/dashboard/todo")
 async def admin_dashboard_todo(user=Depends(require_roles("ADMIN", "OPERATOR"))):
     """À traiter aujourd'hui (ADMIN + OPERATOR)."""
+    expected_packages = serialize(await db.packages.find({"status": "EXPECTED"}).sort("created_at", -1).to_list(50))
     unidentified = serialize(await db.packages.find({"status": "UNIDENTIFIED"}).sort("created_at", -1).to_list(50))
     awaiting_prep = serialize(await db.shipments.find({"status": "PAID"}).sort("created_at", -1).to_list(50))
     incidents = serialize(await db.shipments.find({"status": "INCIDENT"}).sort("created_at", -1).to_list(50))
-    return {"unidentified": unidentified, "awaiting_preparation": awaiting_prep, "incidents": incidents}
+    return {"expected_packages": expected_packages, "unidentified": unidentified, "awaiting_preparation": awaiting_prep, "incidents": incidents}
 
 
 @api.get("/admin/dashboard/finance")
@@ -1681,6 +1821,8 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def _startup():
+    from db import db
+    await db.connect()
     try:
         await run_seed()
         logger.info("Seed terminé.")
@@ -1690,5 +1832,5 @@ async def _startup():
 
 @app.on_event("shutdown")
 async def _shutdown():
-    from db import client
-    client.close()
+    from db import db
+    await db.close()

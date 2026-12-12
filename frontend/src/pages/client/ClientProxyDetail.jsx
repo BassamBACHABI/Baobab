@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, CreditCard, CheckCircle2, XCircle, ExternalLink, Ship, Loader2 } from "lucide-react";
+import { ArrowLeft, Upload, CheckCircle2, Clock3, ExternalLink, Ship, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import { StatusBadge, STATUS_LABELS } from "@/components/common/StatusBadge";
@@ -13,6 +13,8 @@ export default function ClientProxyDetail() {
   const navigate = useNavigate();
   const [order, setOrder] = useState(null);
   const [payment, setPayment] = useState(null);
+  const [method, setMethod] = useState("WERO");
+  const [proof, setProof] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [zones, setZones] = useState([]);
@@ -25,6 +27,7 @@ export default function ClientProxyDetail() {
     try {
       const [o, z] = await Promise.all([api.get(`/me/proxy-orders/${id}`), api.get("/delivery-zones")]);
       setOrder(o.data);
+      setPayment((o.data.payments || []).find((x) => ["PENDING", "SUBMITTED", "PAID"].includes(x.status)) || null);
       setZones((z.data || []).filter((x) => x.active !== false));
       if (o.data.shipment_id) {
         try { const sh = await api.get(`/me/shipments/${o.data.shipment_id}`); setShipment(sh.data); } catch (e) { /* ignore */ }
@@ -39,12 +42,13 @@ export default function ClientProxyDetail() {
     try { const { data } = await api.post(`/me/proxy-orders/${id}/pay`); setPayment(data); }
     catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
   };
-  const simulate = async (result) => {
+  const submitProof = async () => {
+    if (!proof) { toast.error("Choisissez un justificatif de paiement."); return; }
+    const form = new FormData(); form.append("method", method); form.append("file", proof);
     setBusy(true);
     try {
-      await api.post(`/me/payments/${payment.id}/simulate`, { result });
-      toast[result === "success" ? "success" : "error"](result === "success" ? "Paiement confirmé" : "Paiement échoué");
-      setPayment(null); await load();
+      const { data } = await api.post(`/me/payments/${payment.id}/proof`, form);
+      setPayment(data); setProof(null); toast.success("Justificatif transmis pour vérification."); await load();
     } catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
   };
 
@@ -99,18 +103,16 @@ export default function ClientProxyDetail() {
             <div className="flex justify-between text-base font-bold"><span>Total</span><span>{q.total_eur} € · {q.total_xof} FCFA</span></div>
             <p className="text-xs text-muted-foreground">Taux : 1 € = {q.eur_xof_rate} FCFA</p>
           </div>
-          {order.status === "QUOTED" && !payment && (
-            <Button onClick={startPay} disabled={busy} data-testid="proxy-pay-btn" className="mt-4 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]"><CreditCard className="mr-1.5 h-4 w-4" /> Payer</Button>
-          )}
-          {payment && (
-            <div className="mt-4 rounded-xl border border-border bg-card p-4" data-testid="proxy-payment-sim">
-              <p className="mb-3 text-sm text-muted-foreground">Paiement simulé — {payment.amount} {payment.currency}</p>
-              <div className="flex gap-2">
-                <Button onClick={() => simulate("success")} disabled={busy} data-testid="proxy-sim-success" className="flex-1 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"><CheckCircle2 className="mr-1.5 h-4 w-4" /> Simuler succès</Button>
-                <Button onClick={() => simulate("failure")} disabled={busy} data-testid="proxy-sim-failure" variant="outline" className="flex-1 rounded-xl"><XCircle className="mr-1.5 h-4 w-4" /> Simuler échec</Button>
-              </div>
-            </div>
-          )}
+          {order.status === "QUOTED" && !payment && <Button onClick={startPay} disabled={busy} data-testid="proxy-pay-btn" className="mt-4 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Continuer vers le paiement</Button>}
+          {payment?.status === "PENDING" && <div className="mt-4 space-y-3 rounded-xl border border-border bg-card p-4" data-testid="proxy-payment-proof-form">
+            <p className="text-sm">Payez {payment.amount} {payment.currency} par Wero, PayPal ou virement IBAN. Contactez l’équipe pour obtenir les coordonnées de règlement, puis déposez votre justificatif.</p>
+            <select aria-label="Mode de paiement" value={method} onChange={(e) => setMethod(e.target.value)} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"><option value="WERO">Wero</option><option value="PAYPAL">PayPal</option><option value="IBAN">Virement IBAN</option></select>
+            <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setProof(e.target.files?.[0] || null)} className="block w-full text-sm" />
+            <p className="text-xs text-muted-foreground">JPG, PNG, WebP ou PDF · 8 Mo maximum</p>
+            <Button onClick={submitProof} disabled={busy || !proof} className="w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]"><Upload className="mr-2 h-4 w-4" />Envoyer le justificatif</Button>
+          </div>}
+          {payment?.status === "SUBMITTED" && <p className="mt-4 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><Clock3 className="h-4 w-4" />Justificatif reçu ({payment.payment_method}). En attente de vérification par l’équipe.</p>}
+          {payment?.status === "PAID" && <p className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900"><CheckCircle2 className="h-4 w-4" />Paiement confirmé.</p>}
         </CardContent></Card>
       )}
 

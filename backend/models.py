@@ -26,10 +26,6 @@ class ResetIn(BaseModel):
     new_password: str = Field(min_length=6)
 
 
-class GoogleSessionIn(BaseModel):
-    session_id: Optional[str] = None
-
-
 # ---- Profile / addresses ----
 class ProfileUpdate(BaseModel):
     first_name: Optional[str] = None
@@ -210,15 +206,6 @@ class ShipmentUpdateIn(BaseModel):
     carrier_id: Optional[str] = None
     transport_mode: Optional[str] = None
     tracking_number: Optional[str] = None
-
-
-class WebhookIn(BaseModel):
-    payment_id: str
-    result: str  # success | failure
-
-
-class SimulateIn(BaseModel):
-    result: str  # success | failure
 
 
 class ProxyItemIn(BaseModel):
