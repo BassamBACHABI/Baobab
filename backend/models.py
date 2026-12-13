@@ -223,6 +223,19 @@ class ProxyOrderIn(BaseModel):
     notes: Optional[str] = None
 
 
+class ProxyQuoteItemIn(BaseModel):
+    index: int = Field(ge=0)
+    unit_price: Decimal = Field(ge=0)
+    quantity: Optional[int] = Field(default=None, ge=1)
+
+
+class ProxyQuoteIn(BaseModel):
+    """Ajustements de l'admin : prix réels constatés sur le site et frais de livraison du marchand."""
+    items: List[ProxyQuoteItemIn] = []
+    shipping_fee_eur: Decimal = Field(default=Decimal("0"), ge=0)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
 class ProxyReceiveIn(BaseModel):
     package_id: Optional[str] = None
     reason: Optional[str] = None

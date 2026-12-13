@@ -337,7 +337,7 @@ export default function Landing() {
                   les réceptionne à son hub, puis vous les expédie au Bénin.
                 </p>
                 <ul className="mt-5 space-y-2">
-                  {["Envoyez simplement les liens produits", "Devis clair : articles + commission", "Wero, PayPal ou virement avec justificatif", "Réception, photo et expédition vers le Bénin"].map((p) => (
+                  {["Envoyez simplement les liens produits", "Devis clair : prix des articles, sans commission", "Wero, PayPal ou virement avec justificatif", "Réception, photo et expédition vers le Bénin"].map((p) => (
                     <li key={p} className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-accent" /> {p}</li>
                   ))}
                 </ul>

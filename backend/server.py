@@ -4,6 +4,7 @@ import logging
 import secrets
 import base64
 from decimal import Decimal
+from typing import Optional
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode
 
@@ -22,7 +23,7 @@ from models import (
     PackageIn, WeighIn, PackageItemIn, TransitionIn, ShipmentIn, TrackingIn,
     PaymentIn, CostIn, ForgotIn, ResetIn, DeclareIn, ReceiveIn, AttachIn,
     QuoteIn, ShipmentUpdateIn, PrefIn,
-    PushSubscribeIn, PushUnsubscribeIn, ProxyOrderIn, ProxyReceiveIn,
+    PushSubscribeIn, PushUnsubscribeIn, ProxyOrderIn, ProxyQuoteIn, ProxyReceiveIn,
     ProxyHubIn, ProxyShipIn, SupportMsgIn, TariffUpdateIn, DeliveryModeIn,
 )
 from security import (
@@ -1119,20 +1120,26 @@ async def create_my_payment(body: PaymentIn, user=Depends(get_current_user)):
 
 
 # ============ PROXY SHOPPING (Phase 2) — client ============
-async def _compute_proxy_quote(items):
+def _proxy_unit_price(it):
+    """Prix réel saisi par l'admin s'il existe, sinon le prix indicatif du client."""
+    real = it.get("unit_price")
+    return to_decimal(real if real is not None else it.get("unit_price_est")) or Decimal("0")
+
+
+async def _compute_proxy_quote(items, shipping_fee=Decimal("0")):
     items_total = Decimal("0")
     for it in items:
-        items_total += (to_decimal(it.get("unit_price_est")) or Decimal("0")) * Decimal(int(it.get("quantity", 1)))
-    pct = to_decimal(await get_setting("proxy_commission_percent", 10))
-    mn = to_decimal(await get_setting("proxy_commission_min_eur", 5))
+        items_total += _proxy_unit_price(it) * Decimal(int(it.get("quantity", 1)))
+    shipping_fee = to_decimal(shipping_fee) or Decimal("0")
     rate = to_decimal(await get_setting("eur_xof_rate", 655.957))
-    commission = max(items_total * pct / Decimal("100"), mn)
-    total_eur = items_total + commission
-    total_xof = total_eur * rate
+    # Aucune commission sur les achats : le client paie les articles et la livraison du site, au prix coûtant.
+    commission = Decimal("0")
+    total_eur = to_money(items_total + shipping_fee)
+    total_xof = to_money(total_eur * rate)
     snap = {
-        "items_total_eur": _q2(items_total), "commission_percent": str(pct),
-        "commission_min_eur": str(mn), "commission_eur": _q2(commission),
-        "total_eur": _q2(total_eur), "total_xof": _q2(total_xof), "eur_xof_rate": str(rate),
+        "items_total_eur": str(to_money(items_total)), "shipping_fee_eur": str(to_money(shipping_fee)),
+        "commission_eur": "0.00",
+        "total_eur": str(total_eur), "total_xof": str(total_xof), "eur_xof_rate": str(rate),
     }
     return items_total, commission, total_eur, total_xof, snap
 
@@ -1848,23 +1855,42 @@ async def admin_proxy_order(pid: str, user=Depends(require_roles("ADMIN"))):
 
 
 @api.post("/admin/proxy-orders/{pid}/quote")
-async def admin_proxy_quote(pid: str, user=Depends(require_roles("ADMIN"))):
+async def admin_proxy_quote(pid: str, body: Optional[ProxyQuoteIn] = None, user=Depends(require_roles("ADMIN"))):
     po = await db.proxy_orders.find_one({"_id": oid(pid)})
     if not po:
         raise HTTPException(status_code=404, detail="Commande introuvable")
     if po.get("status") not in ("REQUESTED", "QUOTED"):
         raise HTTPException(status_code=409, detail="Devis impossible pour ce statut")
-    items_total, commission, total_eur, total_xof, snap = await _compute_proxy_quote(po.get("items", []))
+    if await db.payments.find_one({"order_id": pid, "status": {"$in": ["SUBMITTED", "AUTHORIZED", "PAID"]}}):
+        raise HTTPException(status_code=409, detail="Le client a déjà envoyé son paiement : le devis ne peut plus être modifié")
+    adjusted = body is not None
+    body = body or ProxyQuoteIn()
+    items = [dict(it) for it in po.get("items", [])]
+    for adj in body.items:
+        if adj.index >= len(items):
+            raise HTTPException(status_code=422, detail="Article introuvable dans la commande")
+        items[adj.index]["unit_price"] = str(to_money(adj.unit_price))
+        if adj.quantity:
+            items[adj.index]["quantity"] = adj.quantity
+    # Sans ajustement envoyé (simple recalcul), on garde les frais de livraison déjà saisis.
+    shipping_fee = body.shipping_fee_eur if adjusted else (to_decimal((po.get("quote") or {}).get("shipping_fee_eur")) or Decimal("0"))
+    items_total, commission, total_eur, total_xof, snap = await _compute_proxy_quote(items, shipping_fee)
+    if body.note:
+        snap["note"] = body.note.strip()
     await db.proxy_orders.update_one({"_id": oid(pid)}, {"$set": {
-        "quote": snap, "items_total_eur": to_money(items_total), "commission_eur": to_money(commission),
-        "total_eur": to_money(total_eur), "total_xof": to_money(total_xof), "updated_at": now_utc(),
+        "items": items, "quote": snap, "items_total_eur": snap["items_total_eur"], "commission_eur": snap["commission_eur"],
+        "total_eur": snap["total_eur"], "total_xof": snap["total_xof"], "updated_at": now_utc(),
     }})
-    await write_audit(user["id"], "PROXY_QUOTE", "PROXY_ORDER", pid, None, snap)
+    # Paiement déjà ouvert par le client mais pas encore réglé : il suit le nouveau montant.
+    for pay in await db.payments.find({"order_id": pid, "status": "PENDING"}).to_list(20):
+        await db.payments.update_one({"_id": pay["_id"]}, {"$set": {"amount": snap["total_xof"]}})
+    await write_audit(user["id"], "PROXY_QUOTE", "PROXY_ORDER", pid, po.get("quote"), snap)
     if po.get("status") == "REQUESTED":
         await transition_status("PROXY_ORDER", pid, "QUOTED", user["id"], "Devis établi")
     contact = await _client_contact(po.get("user_id"))
     if contact:
-        await push_to_user(po.get("user_id"), "Devis disponible",
+        title = "Devis disponible" if po.get("status") == "REQUESTED" else "Devis mis à jour"
+        await push_to_user(po.get("user_id"), title,
                            f"Votre devis d'achat {po.get('reference')} : {snap['total_eur']} €.",
                            f"/client/proxy/{pid}")
     return serialize(await db.proxy_orders.find_one({"_id": oid(pid)}))

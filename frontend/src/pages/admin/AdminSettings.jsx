@@ -11,6 +11,9 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { AdminPaymentMethods } from "@/components/payment/AdminPaymentMethods";
 import { AdminTeam } from "@/components/admin/AdminTeam";
 
+// Réglages qui ne servent plus (pas de commission sur les achats) : masqués.
+const HIDDEN_SETTINGS = new Set(["proxy_commission_percent", "proxy_commission_min_eur"]);
+
 const SETTING_LABELS = {
   eur_xof_rate: "Taux de change EUR → XOF",
   volumetric_divisor: "Diviseur volumétrique",
@@ -18,8 +21,6 @@ const SETTING_LABELS = {
   air_delivery_days_min: "Délai aérien min (jours)",
   air_delivery_days_max: "Délai aérien max (jours)",
   default_transport_mode: "Mode de transport par défaut",
-  proxy_commission_percent: "Commission achats pour moi (%)",
-  proxy_commission_min_eur: "Commission achats minimum (€)",
   support_whatsapp: "Numéro WhatsApp du support (format international, ex. +229 01 97 00 00 00) — vide = bouton masqué",
 };
 
@@ -82,7 +83,7 @@ export default function AdminSettings() {
 
         {/* Général — réglages */}
         <TabsContent value="general" className="mt-4 space-y-3">
-          {settings.map((s) => (
+          {settings.filter((s) => !HIDDEN_SETTINGS.has(s.key)).map((s) => (
             <Card key={s.key} className="rounded-2xl border-border">
               <CardContent className="flex flex-wrap items-end justify-between gap-3 p-4">
                 <div className="min-w-[220px] flex-1">

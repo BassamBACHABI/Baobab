@@ -119,6 +119,8 @@ def _template(entity, status, d):
         return {
             "QUOTED": ("Devis disponible — achat {ref}", "Votre devis est prêt",
                        [f"Le devis de votre demande d'achat {R} est de <strong>{_money(d, 'total_eur', 'total_xof')}</strong>.",
+                        *([f"Il comprend {(d.get('quote') or {}).get('shipping_fee_eur')} € de frais de livraison du site marchand."]
+                          if (to_decimal((d.get('quote') or {}).get('shipping_fee_eur')) or 0) > 0 else []),
                         "Payez-le pour que nous achetions vos articles."],
                        True, "Voir et payer", path),
             "PAID": ("Paiement confirmé — achat {ref}", "Paiement confirmé",
