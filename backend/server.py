@@ -34,7 +34,7 @@ from statemachine import (
     transition_status, write_audit, STATUS_LABELS,
     PACKAGE_TRANSITIONS, SHIPMENT_TRANSITIONS, PAYMENT_TRANSITIONS,
 )
-from emailer import notify_event
+from emailer import EmailNotConfigured, notify_event, password_reset_email, send_email
 from status_notify import start_request, flush_transitions
 from payment_config import router as payment_config_router, PROTECTED_SETTING_KEYS
 from role_requests import router as role_requests_router
@@ -246,7 +246,16 @@ async def forgot_password(body: ForgotIn):
             "token": token, "user_id": str(auth["_id"]),
             "expires_at": now_utc() + timedelta(hours=1), "used": False, "created_at": now_utc(),
         })
-        logger.info("LIEN DE RÉINITIALISATION pour %s : %s/reset-password?token=%s", email, FRONTEND_URL, token)
+        subject, html = password_reset_email(token)
+        try:
+            await send_email(to=email, subject=subject, html=html)
+        except EmailNotConfigured:
+            # Développement local sans Brevo : le lien n'est disponible que dans les journaux.
+            logger.warning("E-mail non configuré. LIEN DE RÉINITIALISATION pour %s : %s/reset-password?token=%s",
+                           email, FRONTEND_URL, token)
+        except Exception as e:  # noqa: BLE001 — réponse générique quoi qu'il arrive (pas d'énumération)
+            # Jamais le jeton dans les journaux de production.
+            logger.error("Échec de l'e-mail de réinitialisation : %s", e)
     # Réponse générique (ne révèle pas l'existence du compte)
     return {"ok": True, "message": "Si un compte existe, un lien de réinitialisation a été envoyé."}
 

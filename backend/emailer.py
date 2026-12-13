@@ -138,6 +138,21 @@ def payment_config_email(path: str, summary_lines: list[str], requested_by: str)
     return "Confirmez les nouvelles coordonnées de paiement", _wrap("Confirmation requise", lines)
 
 
+def password_reset_email(token: str):
+    """E-mail « mot de passe oublié » : objet + HTML. Le lien est valable 1 heure."""
+    path = f"/reset-password?token={token}"
+    lines = [
+        "Bonjour,",
+        "Vous avez demandé à réinitialiser le mot de passe de votre compte.",
+        "Cliquez sur le bouton ci-dessous pour en choisir un nouveau. Le lien est valable 1 heure "
+        "et ne fonctionne qu'une seule fois.",
+        "<strong>Vous n'êtes pas à l'origine de cette demande ?</strong> Ignorez cet e-mail : "
+        "votre mot de passe actuel reste inchangé.",
+    ]
+    return "Réinitialisez votre mot de passe", _wrap(
+        "Mot de passe oublié", lines, cta_label="Choisir un nouveau mot de passe", cta_path=path)
+
+
 # ============ Modèles français (marque ẸrùMi) ============
 def _link(path: str) -> str:
     base = FRONTEND_URL.rstrip("/")
