@@ -189,7 +189,7 @@ export default function ClientProxy() {
       )}
 
       {loading ? <ListSkeleton rows={3} /> : list.length === 0 ? (
-        <EmptyState icon={ShoppingBag} testId="proxy-empty" title="Aucune demande d'achat" description="Créez une demande : nous établissons un devis (articles + commission), vous payez, nous achetons." />
+        <EmptyState icon={ShoppingBag} testId="proxy-empty" title="Aucune demande d'achat" description="Créez une demande : nous établissons un devis (prix des articles et frais de livraison du site, sans commission), vous payez, nous achetons." />
       ) : (
         <div className="space-y-3" data-testid="proxy-list">
           {list.map((o) => (

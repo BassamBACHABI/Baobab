@@ -219,18 +219,16 @@ class TestProxyFullFlow:
         r = requests.get(f"{API}/me/proxy-orders/{order_id}", headers=_h(koffi_token), timeout=15)
         assert r.status_code == 404
 
-    def test_d_admin_quote_commission(self, admin_token, order_id):
+    def test_d_admin_quote_without_commission(self, admin_token, order_id):
         r = requests.post(f"{API}/admin/proxy-orders/{order_id}/quote",
                           headers=_h(admin_token), timeout=15)
         assert r.status_code == 200, r.text
         d = r.json()
         assert d["status"] == "QUOTED"
-        # items_total = 80 + 15*2 = 110 ; total = items_total + commission
+        # items_total = 80 + 15*2 = 110 ; aucune commission sur les achats
         assert d["items_total_eur"] == "110.00"
-        commission = Decimal(d["commission_eur"])
-        assert commission >= Decimal("5"), "min commission 5€"
-        assert commission == Decimal("110.00") * Decimal(d["quote"]["commission_percent"]) / Decimal("100")
-        assert Decimal(d["total_eur"]) == Decimal("110.00") + commission
+        assert d["commission_eur"] == "0.00"
+        assert d["total_eur"] == "110.00"
         # No float artefacts
         assert isinstance(d["total_eur"], str)
 

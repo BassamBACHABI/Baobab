@@ -47,8 +47,6 @@ DEFAULT_SETTINGS = {
     "air_delivery_days_min": ("2", "int"),
     "air_delivery_days_max": ("3", "int"),
     "default_transport_mode": ("AIR", "str"),
-    "proxy_commission_percent": ("10", "num"),
-    "proxy_commission_min_eur": ("5", "num"),
     "support_whatsapp": ("", "str"),  # numéro international sans + ni espaces, ex. 22901970000000
 }
 

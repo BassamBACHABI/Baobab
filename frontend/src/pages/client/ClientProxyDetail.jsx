@@ -96,7 +96,7 @@ export default function ClientProxyDetail() {
             <div key={i} className="flex items-start justify-between border-t border-border py-2 text-sm first:border-0">
               <div>
                 <p className="font-medium text-foreground">{it.name} {it.variant ? <span className="text-muted-foreground">· {it.variant}</span> : null}</p>
-                <p className="text-xs text-muted-foreground">{it.store ? `${it.store} · ` : ""}Qté {it.quantity} · {it.unit_price_est} € / u
+                <p className="text-xs text-muted-foreground">{it.store ? `${it.store} · ` : ""}Qté {it.quantity} · {it.unit_price ?? it.unit_price_est} € / u
                   {it.product_url ? <a href={it.product_url} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-1 text-accent hover:underline">lien <ExternalLink className="h-3 w-3" /></a> : null}</p>
               </div>
             </div>
@@ -109,10 +109,12 @@ export default function ClientProxyDetail() {
           <h3 className="mb-3 text-sm font-semibold">Devis</h3>
           <div className="space-y-1.5 text-sm">
             <div className="flex justify-between"><span className="text-muted-foreground">Articles</span><span>{q.items_total_eur} €</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">Commission ({q.commission_percent}% · min {q.commission_min_eur} €)</span><span>{q.commission_eur} €</span></div>
+            {Number(q.shipping_fee_eur) > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Frais de livraison du site</span><span>{q.shipping_fee_eur} €</span></div>}
+            {Number(q.commission_eur) > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Commission</span><span>{q.commission_eur} €</span></div>}
             <div className="my-2 h-px bg-border" />
             <div className="flex justify-between text-base font-bold"><span>Total</span><span>{q.total_eur} € · {q.total_xof} FCFA</span></div>
             <p className="text-xs text-muted-foreground">Taux : 1 € = {q.eur_xof_rate} FCFA</p>
+            {q.note && <p className="mt-2 rounded-lg bg-secondary/60 p-2 text-xs text-foreground" data-testid="proxy-quote-note">Message de l’équipe : {q.note}</p>}
           </div>
           {order.status === "QUOTED" && !payment && <Button onClick={startPay} disabled={busy} data-testid="proxy-pay-btn" className="mt-4 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Continuer vers le paiement</Button>}
           {payment?.status === "PENDING" && <PaymentProofForm payment={payment} amountEur={q.total_eur} reference={order.reference} testId="proxy-payment-proof-form" onSubmitted={async (data) => { setPayment(data); await load(); }} />}
