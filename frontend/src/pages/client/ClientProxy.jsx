@@ -17,14 +17,14 @@ const emptyItem = { product_url: "", name: "", variant: "", quantity: 1, unit_pr
 
 // Boutiques les plus demandées : le client y choisit ses articles puis colle les liens ici.
 const STORES = [
-  { name: "Shein", url: "https://fr.shein.com", bg: "#000000", fg: "#FFFFFF" },
-  { name: "Zara", url: "https://www.zara.com/fr/", bg: "#FFFFFF", fg: "#000000" },
-  { name: "H&M", url: "https://www2.hm.com/fr_fr/", bg: "#E50010", fg: "#FFFFFF" },
-  { name: "Amazon", url: "https://www.amazon.fr", bg: "#232F3E", fg: "#FF9900" },
-  { name: "Zalando", url: "https://www.zalando.fr", bg: "#FF6900", fg: "#FFFFFF" },
-  { name: "Kiabi", url: "https://www.kiabi.com", bg: "#003DA5", fg: "#FFFFFF" },
-  { name: "Decathlon", url: "https://www.decathlon.fr", bg: "#3643BA", fg: "#FFFFFF" },
-  { name: "Sephora", url: "https://www.sephora.fr", bg: "#000000", fg: "#FFFFFF" },
+  { name: "Shein", url: "https://fr.shein.com", icon: "/stores/shein.png" },
+  { name: "Zara", url: "https://www.zara.com/fr/", icon: "/stores/zara.png" },
+  { name: "H&M", url: "https://www2.hm.com/fr_fr/", icon: "/stores/hm.png" },
+  { name: "Amazon", url: "https://www.amazon.fr", icon: "/stores/amazon.png" },
+  { name: "Zalando", url: "https://www.zalando.fr", icon: "/stores/zalando.png" },
+  { name: "Kiabi", url: "https://www.kiabi.com", icon: "/stores/kiabi.png" },
+  { name: "Decathlon", url: "https://www.decathlon.fr", icon: "/stores/decathlon.png" },
+  { name: "Sephora", url: "https://www.sephora.fr", icon: "/stores/sephora.png" },
 ];
 
 // Extrait tous les liens d'un texte collé (un par ligne, séparés par des espaces, ou mêlés à du texte).
@@ -146,9 +146,10 @@ export default function ClientProxy() {
             <a key={st.name} href={st.url} target="_blank" rel="noopener noreferrer" data-testid={`store-${st.name}`}
                onClick={() => setCreating(true)}
                title={`Ouvrir ${st.name} dans un nouvel onglet`}
-               className="group flex h-14 items-center justify-center gap-1.5 rounded-xl border border-border text-sm font-bold tracking-wide transition hover:opacity-90 hover:shadow-sm"
-               style={{ backgroundColor: st.bg, color: st.fg }}>
-              {st.name}<ExternalLink className="h-3 w-3 opacity-60 group-hover:opacity-100" />
+               className="group flex h-14 items-center gap-2.5 rounded-xl border border-border bg-card px-3 text-sm font-semibold transition hover:border-accent/60 hover:shadow-sm">
+              <img src={st.icon} alt="" width={32} height={32} loading="lazy" className="h-8 w-8 shrink-0 rounded-lg border border-border bg-white object-contain" />
+              <span className="flex-1 truncate">{st.name}</span>
+              <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-60 group-hover:opacity-100" />
             </a>
           ))}
         </div>
