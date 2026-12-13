@@ -5,7 +5,7 @@ import pytest
 import requests
 from decimal import Decimal
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://europe-benin-log.preview.emergentagent.com").rstrip("/")
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
 API = f"{BASE_URL}/api"
 
 ADMIN = ("bachabi.bassam@gmail.com", "Admin#Baobab2026")
@@ -22,6 +22,19 @@ def _login(email, password):
 
 def _h(token):
     return {"Authorization": f"Bearer {token}"}
+
+
+def _submit_proof_and_approve(payment_id, client_token, admin_token):
+    proof = requests.post(
+        f"{API}/me/payments/{payment_id}/proof", headers=_h(client_token), data={"method": "WERO"},
+        files={"file": ("proof.pdf", b"%PDF-1.4\nproof\n%%EOF\n", "application/pdf")}, timeout=15,
+    )
+    assert proof.status_code == 200, proof.text
+    result = requests.post(
+        f"{API}/admin/payments/{payment_id}/transition", headers=_h(admin_token),
+        json={"to_status": "PAID", "reason": "Justificatif vérifié"}, timeout=15,
+    )
+    assert result.status_code == 200, result.text
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +62,7 @@ class TestRebrand:
     def test_root_service_name(self):
         r = requests.get(f"{API}/", timeout=15)
         assert r.status_code == 200
-        assert r.json()["service"] == "Baobab Transit API"
+        assert r.json()["service"] == "ẸrùMi API"
 
 
 # ============ (5/6) Tariffs admin & public ============
@@ -226,14 +239,12 @@ class TestProxyFullFlow:
                           json={"weight_kg": "2.5"}, headers=_h(admin_token), timeout=15)
         assert r.status_code == 409
 
-    def test_f_client_pays_and_simulates(self, awa_token, order_id):
+    def test_f_client_submits_payment_proof(self, awa_token, admin_token, order_id):
         r = requests.post(f"{API}/me/proxy-orders/{order_id}/pay",
                           headers=_h(awa_token), timeout=15)
         assert r.status_code == 200, r.text
         pid = r.json()["id"]
-        r = requests.post(f"{API}/me/payments/{pid}/simulate",
-                          json={"result": "success"}, headers=_h(awa_token), timeout=15)
-        assert r.status_code == 200, r.text
+        _submit_proof_and_approve(pid, awa_token, admin_token)
         # verify order paid
         r = requests.get(f"{API}/me/proxy-orders/{order_id}", headers=_h(awa_token), timeout=15)
         assert r.json()["status"] == "PAID"
@@ -291,10 +302,8 @@ class TestProxyFullFlow:
         assert r.status_code == 200
         assert any(s["id"] == sid for s in r.json())
 
-        # Client pays & simulates
+        # Client submits a proof; admin confirms it
         r = requests.post(f"{API}/me/shipments/{sid}/pay", headers=_h(awa_token), timeout=15)
         assert r.status_code == 200, r.text
         pay_id = r.json()["id"]
-        r = requests.post(f"{API}/me/payments/{pay_id}/simulate",
-                          json={"result": "success"}, headers=_h(awa_token), timeout=15)
-        assert r.status_code == 200, r.text
+        _submit_proof_and_approve(pay_id, awa_token, admin_token)

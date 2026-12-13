@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, CreditCard, CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock3 } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import { StatusBadge, STATUS_LABELS } from "@/components/common/StatusBadge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PaymentProofForm } from "@/components/payment/PaymentProofForm";
 
 export default function ClientShipmentDetail() {
   const { id } = useParams();
@@ -19,8 +20,14 @@ export default function ClientShipmentDetail() {
 
   const load = async () => {
     try {
-      const [s, t] = await Promise.all([api.get(`/me/shipments/${id}`), api.get(`/me/shipments/${id}/tracking`)]);
-      setShip(s.data); setTracking(t.data);
+      const [s, t, p] = await Promise.all([api.get(`/me/shipments/${id}`), api.get(`/me/shipments/${id}/tracking`), api.get("/me/payments")]);
+      const pay = (p.data || []).find((x) => x.shipment_id === id) || null;
+      setShip(s.data); setTracking(t.data); setPayment(pay);
+      // Paiement enchaîné : si l'expédition attend un paiement, on ouvre directement le formulaire
+      // (l'endpoint /pay est idempotent côté serveur).
+      if (s.data.status === "AWAITING_PAYMENT" && !pay) {
+        try { const { data } = await api.post(`/me/shipments/${id}/pay`); setPayment(data); } catch { /* le bouton reste disponible */ }
+      }
     } catch { toast.error("Expédition introuvable."); navigate("/client/shipments"); } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, [id]);
@@ -31,14 +38,6 @@ export default function ClientShipmentDetail() {
     catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
   };
 
-  const simulate = async (result) => {
-    setBusy(true);
-    try {
-      await api.post(`/me/payments/${payment.id}/simulate`, { result });
-      toast[result === "success" ? "success" : "error"](result === "success" ? "Paiement confirmé" : "Paiement échoué");
-      setPayment(null); await load();
-    } catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
-  };
 
   if (loading) return <div className="space-y-4"><Skeleton className="h-8 w-40" /><Skeleton className="h-40 w-full rounded-2xl" /></div>;
   if (!ship) return null;
@@ -60,18 +59,11 @@ export default function ClientShipmentDetail() {
           <div className="my-2 h-px bg-border" />
           <div className="flex justify-between text-base font-bold"><span>Total</span><span>{ship.cost_eur} € · {ship.cost_xof} FCFA</span></div>
         </div>
-        {ship.status === "AWAITING_PAYMENT" && !payment && (
-          <Button onClick={startPay} disabled={busy} data-testid="pay-btn" className="mt-4 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]"><CreditCard className="mr-1.5 h-4 w-4" /> Payer</Button>
-        )}
-        {payment && (
-          <div className="mt-4 rounded-xl border border-border p-4" data-testid="payment-sim">
-            <p className="mb-3 text-sm text-muted-foreground">Paiement simulé — {payment.amount} {payment.currency}</p>
-            <div className="flex gap-2">
-              <Button onClick={() => simulate("success")} disabled={busy} data-testid="sim-success" className="flex-1 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"><CheckCircle2 className="mr-1.5 h-4 w-4" /> Simuler succès</Button>
-              <Button onClick={() => simulate("failure")} disabled={busy} data-testid="sim-failure" variant="outline" className="flex-1 rounded-xl"><XCircle className="mr-1.5 h-4 w-4" /> Simuler échec</Button>
-            </div>
-          </div>
-        )}
+        {ship.status === "AWAITING_PAYMENT" && payment?.status === "PENDING" && <p className="mt-4 text-sm font-semibold text-foreground" data-testid="pay-step">Dernière étape : réglez votre envoi</p>}
+        {ship.status === "AWAITING_PAYMENT" && !payment && <Button onClick={startPay} disabled={busy} data-testid="pay-btn" className="mt-4 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Continuer vers le paiement</Button>}
+        {payment?.status === "PENDING" && <PaymentProofForm payment={payment} amountEur={ship.cost_eur} reference={ship.reference} onSubmitted={async (data) => { setPayment(data); await load(); }} />}
+        {payment?.status === "SUBMITTED" && <p className="mt-4 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><Clock3 className="h-4 w-4" />Justificatif reçu ({payment.payment_method}). En attente de vérification par l’équipe.</p>}
+        {payment?.status === "PAID" && <p className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900"><CheckCircle2 className="h-4 w-4" />Paiement confirmé.</p>}
       </CardContent></Card>
 
       <Card className="rounded-2xl border-border shadow-card"><CardContent className="p-5">

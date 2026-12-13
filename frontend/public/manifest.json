@@ -1,6 +1,6 @@
 {
-  "name": "Baobab Transit",
-  "short_name": "Baobab",
+  "name": "ẸrùMi — Colis Europe → Bénin",
+  "short_name": "ẸrùMi",
   "description": "Service de transit de colis Europe → Bénin : adresse de réception, pesée au hub, expédition et suivi.",
   "lang": "fr",
   "dir": "ltr",
@@ -10,7 +10,11 @@
   "orientation": "portrait",
   "background_color": "#071328",
   "theme_color": "#0B2046",
-  "categories": ["business", "productivity", "shopping"],
+  "categories": [
+    "business",
+    "productivity",
+    "shopping"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",

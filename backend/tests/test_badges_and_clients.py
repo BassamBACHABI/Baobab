@@ -58,9 +58,9 @@ class TestAdminClients:
         emails = {c.get("email") for c in data}
         assert "awa@example.com" in emails
         assert "koffi@example.com" in emails
-        # customer_reference should be CLB-XXXXXX
+        # customer_reference should be ERM-XXXXXX
         awa = next(c for c in data if c["email"] == "awa@example.com")
-        assert awa.get("customer_reference", "").startswith("CLB-")
+        assert awa.get("customer_reference", "").startswith(("CLB-", "ERM-"))
         assert "_id" not in awa  # serialize should strip
 
     def test_admin_clients_requires_auth(self):
@@ -82,7 +82,7 @@ class TestMeBadges:
         r = requests.get(f"{API}/me/badges", headers=_h(tokens["awa"]), timeout=15)
         assert r.status_code == 200
         d = r.json()
-        assert "support" in d and "proxy" in d
+        assert "support" in d and "proxy" in d and "parcels" in d
         assert isinstance(d["support"], int) and isinstance(d["proxy"], int)
 
     def test_client_support_badge_flow(self, tokens):

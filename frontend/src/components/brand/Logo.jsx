@@ -1,20 +1,20 @@
 import { cn } from "@/lib/utils";
 
+export const BRAND = "ẸrùMi";
+
+// Monogramme : « E » blanc + point souscrit terracotta (le « ẹ » yoruba de Ẹrù mi, « mes bagages »).
+// Le même dessin sert aux icônes PWA (public/icons).
 export function LogoMark({ className }) {
   return (
-    <svg
-      viewBox="0 0 40 40"
-      className={cn("h-9 w-9", className)}
-      role="img"
-      aria-label="Baobab Transit"
-    >
+    <svg viewBox="0 0 40 40" className={cn("h-9 w-9", className)} role="img" aria-label={BRAND}>
       <rect width="40" height="40" rx="11" className="fill-primary" />
-      <ellipse cx="20" cy="14.5" rx="11" ry="6.5" fill="#E56B3D" />
-      <path
-        d="M17 14 C16 22 14.5 27 12.5 31 L27.5 31 C25.5 27 24 22 23 14 Z"
-        fill="#F0895F"
-      />
-      <circle cx="20" cy="34.5" r="1.6" fill="#E56B3D" />
+      <g fill="#FFFFFF">
+        <rect x="12" y="7" width="5" height="19" rx="1.4" />
+        <rect x="12" y="7" width="16" height="4.5" rx="1.4" />
+        <rect x="12" y="14.25" width="13" height="4.5" rx="1.4" />
+        <rect x="12" y="21.5" width="16" height="4.5" rx="1.4" />
+      </g>
+      <circle cx="20" cy="31.5" r="2.7" fill="#E56B3D" />
     </svg>
   );
 }
@@ -25,11 +25,9 @@ export function Logo({ className, showText = true, textClassName }) {
       <LogoMark />
       {showText && (
         <div className={cn("leading-none", textClassName)}>
-          <span className="block text-base font-extrabold tracking-tight">
-            Baobab
-          </span>
+          <span className="block text-lg font-extrabold tracking-tight">{BRAND}</span>
           <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">
-            Transit
+            Europe → Bénin
           </span>
         </div>
       )}

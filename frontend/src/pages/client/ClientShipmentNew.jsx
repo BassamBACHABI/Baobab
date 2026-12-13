@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Loader2, Ship } from "lucide-react";
+import { ArrowLeft, Loader2, Plane, Ship } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
+import { pickDefaultZoneId, saveZoneId, zoneLabel } from "@/lib/prefs";
 import { PageHeader } from "@/components/common/PageHeader";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,14 +11,17 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
+// Seul l'aérien est proposé pour le moment.
+const TRANSPORT = "AIR";
+
 export default function ClientShipmentNew() {
   const navigate = useNavigate();
   const [stored, setStored] = useState([]);
   const [zones, setZones] = useState([]);
   const [selected, setSelected] = useState([]);
   const [zoneId, setZoneId] = useState("");
-  const [transport, setTransport] = useState("AIR");
   const [quote, setQuote] = useState(null);
+  const [quoting, setQuoting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -25,28 +29,40 @@ export default function ClientShipmentNew() {
     (async () => {
       try {
         const [p, z] = await Promise.all([api.get("/me/packages"), api.get("/delivery-zones")]);
-        setStored(p.data.filter((x) => x.status === "STORED"));
-        setZones(z.data.filter((x) => x.active !== false));
+        const ready = p.data.filter((x) => x.status === "STORED");
+        const activeZones = z.data.filter((x) => x.active !== false);
+        setStored(ready);
+        setSelected(ready.map((x) => x.id)); // tous les colis cochés d'office
+        setZones(activeZones);
+        setZoneId(pickDefaultZoneId(activeZones));
       } finally { setLoading(false); }
     })();
   }, []);
 
   const zone = useMemo(() => zones.find((z) => z.id === zoneId), [zones, zoneId]);
-  const toggle = (id) => { setQuote(null); setSelected((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id]); };
+  const payload = useMemo(() => ({ package_ids: selected, delivery_zone_id: zoneId, delivery_mode: zone?.delivery_mode || "PICKUP_POINT", transport_mode: TRANSPORT }), [selected, zoneId, zone]);
 
-  const getQuote = async () => {
-    if (!selected.length || !zoneId) { toast.error("Sélectionnez des colis et une zone."); return; }
-    setBusy(true);
-    try {
-      const { data } = await api.post("/me/shipments/quote", { package_ids: selected, delivery_zone_id: zoneId, delivery_mode: zone?.delivery_mode || "PICKUP_POINT", transport_mode: transport });
-      setQuote(data);
-    } catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
-  };
+  // Devis recalculé automatiquement dès que la sélection ou la zone change.
+  useEffect(() => {
+    setQuote(null);
+    if (!selected.length || !zoneId) return;
+    let cancelled = false;
+    setQuoting(true);
+    api.post("/me/shipments/quote", payload)
+      .then(({ data }) => { if (!cancelled) setQuote(data); })
+      .catch((err) => { if (!cancelled) toast.error(apiError(err.response?.data?.detail) || err.message); })
+      .finally(() => { if (!cancelled) setQuoting(false); });
+    return () => { cancelled = true; };
+  }, [payload, selected.length, zoneId]);
+
+  const toggle = (id) => setSelected((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id]);
+  const chooseZone = (id) => { setZoneId(id); saveZoneId(id); };
 
   const confirm = async () => {
     setBusy(true);
     try {
-      const { data } = await api.post("/me/shipments", { package_ids: selected, delivery_zone_id: zoneId, delivery_mode: zone?.delivery_mode || "PICKUP_POINT", transport_mode: transport });
+      const { data } = await api.post("/me/shipments", payload);
+      saveZoneId(zoneId);
       toast.success("Expédition créée");
       navigate(`/client/shipments/${data.id}`);
     } catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
@@ -55,7 +71,7 @@ export default function ClientShipmentNew() {
   return (
     <div className="space-y-6">
       <button onClick={() => navigate("/client/shipments")} className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Expéditions</button>
-      <PageHeader title="Demander une expédition" subtitle="Sélectionnez vos colis stockés et choisissez la livraison au Bénin." />
+      <PageHeader title="Demander une expédition" subtitle="Vérifiez vos colis et votre zone de livraison, puis confirmez." />
 
       {loading ? <div className="h-40 animate-pulse rounded-2xl bg-muted" /> : stored.length === 0 ? (
         <EmptyState icon={Ship} testId="no-stored" title="Aucun colis prêt" description="Vous n'avez pas de colis au statut STOCKÉ à expédier pour le moment." />
@@ -71,35 +87,32 @@ export default function ClientShipmentNew() {
                 </label>
               ))}
             </div>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5"><Label>Zone de livraison</Label>
-                <select data-testid="zone-select" value={zoneId} onChange={(e) => { setZoneId(e.target.value); setQuote(null); }} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
-                  <option value="">Choisir…</option>
-                  {zones.map((z) => (<option key={z.id} value={z.id}>{z.name} ({z.delivery_mode === "HOME" ? "Domicile" : "Point relais"})</option>))}
-                </select>
-              </div>
-              <div className="space-y-1.5"><Label>Mode de transport</Label>
-                <select data-testid="transport-select" value={transport} onChange={(e) => { setTransport(e.target.value); setQuote(null); }} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
-                  <option value="AIR">Aérien (2–3 jours)</option>
-                  <option value="SEA">Maritime</option>
-                </select>
-              </div>
+            <div className="mt-4 space-y-1.5"><Label>Zone de livraison</Label>
+              <select data-testid="zone-select" value={zoneId} onChange={(e) => chooseZone(e.target.value)} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
+                <option value="">Choisir…</option>
+                {zones.map((z) => (<option key={z.id} value={z.id}>{zoneLabel(z)}</option>))}
+              </select>
             </div>
-            <Button onClick={getQuote} disabled={busy} data-testid="quote-btn" variant="outline" className="mt-4 rounded-xl">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Obtenir un devis"}</Button>
+            <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Plane className="h-4 w-4" /> Transport aérien · 2 à 3 jours</p>
           </CardContent></Card>
+
+          {quoting && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Calcul du prix…</div>}
+          {!quoting && !quote && (!selected.length || !zoneId) && (
+            <p className="text-sm text-muted-foreground">{!selected.length ? "Cochez au moins un colis." : "Choisissez votre zone de livraison."}</p>
+          )}
 
           {quote && (
             <Card className="rounded-2xl border-accent/40 bg-accent/5 shadow-none" data-testid="quote-result"><CardContent className="p-5">
-              <h3 className="mb-3 text-sm font-semibold">Devis détaillé</h3>
+              <h3 className="mb-3 text-sm font-semibold">Prix de l'envoi</h3>
               <div className="space-y-2 text-sm">
-                <Row k={`Poids facturable total`} v={`${quote.total_billable_weight_kg} kg`} />
+                <Row k="Poids facturable total" v={`${quote.total_billable_weight_kg} kg`} />
                 <Row k="Transport" v={`${quote.transport_eur} €`} />
                 <Row k="Livraison locale" v={`${quote.delivery_fee_xof} FCFA (${quote.delivery_fee_eur} €)`} />
                 <div className="my-2 h-px bg-border" />
                 <div className="flex items-center justify-between text-base font-bold"><span>Total</span><span>{quote.total_eur} € · {quote.total_xof} FCFA</span></div>
                 <p className="text-xs text-muted-foreground">Taux figé : 1 € = {quote.eur_xof_rate} FCFA</p>
               </div>
-              <Button onClick={confirm} disabled={busy} data-testid="confirm-shipment-btn" className="mt-4 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Valider et créer l'expédition</Button>
+              <Button onClick={confirm} disabled={busy} data-testid="confirm-shipment-btn" className="mt-4 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirmer et payer"}</Button>
             </CardContent></Card>
           )}
         </>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  PackageCheck, PackageSearch, Warehouse, Ship, Wallet, TrendingUp, AlertTriangle, Clock,
+  PackageCheck, PackageSearch, PackagePlus, Warehouse, Ship, Wallet, TrendingUp, AlertTriangle, Clock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -86,8 +86,9 @@ export default function AdminDashboard() {
       />
 
       {/* Indicateurs opérationnels */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <MetricCard icon={PackageCheck} label="Colis reçus cette semaine" value={metrics?.received_this_week ?? "—"} testId="metric-received-week" />
+        <MetricCard icon={PackagePlus} label="Colis attendus" value={metrics?.expected_packages ?? "—"} testId="metric-expected-packages" />
         <MetricCard icon={PackageSearch} label="Colis à identifier" value={metrics?.to_identify ?? "—"} testId="metric-to-identify" />
         <MetricCard icon={Warehouse} label="Colis en stock" value={metrics?.in_stock ?? "—"} testId="metric-in-stock" />
         <MetricCard
@@ -140,8 +141,9 @@ export default function AdminDashboard() {
           <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-foreground">
             <Clock className="h-4 w-4 text-accent" /> À traiter aujourd'hui
           </h3>
-          <div className="grid gap-5 md:grid-cols-3" data-testid="todo-lists">
-            <TodoBlock title="Colis à identifier" items={todo?.unidentified} render={(p) => p.reference} onClick={() => navigate("/admin/parcels")} testId="todo-unidentified" />
+          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4" data-testid="todo-lists">
+            <TodoBlock title="Colis attendus" items={todo?.expected_packages} render={(p) => `${p.reference} · ${p.merchant_name || "Marchand à confirmer"}`} onClick={(p) => navigate(`/admin/parcels/${p.id}`)} testId="todo-expected" />
+            <TodoBlock title="Colis à identifier" items={todo?.unidentified} render={(p) => p.reference} onClick={(p) => navigate(`/admin/parcels/${p.id}`)} testId="todo-unidentified" />
             <TodoBlock title="Expéditions à préparer" items={todo?.awaiting_preparation} render={(s) => `${s.reference}`} onClick={(s) => navigate(`/admin/shipments/${s.id}`)} testId="todo-awaiting" />
             <TodoBlock title="Incidents" items={todo?.incidents} icon={AlertTriangle} render={(s) => s.reference} onClick={(s) => navigate(`/admin/shipments/${s.id}`)} testId="todo-incidents" />
           </div>

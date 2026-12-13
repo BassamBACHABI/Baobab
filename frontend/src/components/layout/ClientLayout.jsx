@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Home, Package, Truck, ShoppingBag, LifeBuoy, User, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { WhatsAppButton } from "@/components/common/WhatsAppButton";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import { Logo } from "@/components/brand/Logo";
@@ -131,6 +132,10 @@ export default function ClientLayout() {
           );
         })}
       </nav>
+      <WhatsAppButton
+        message={`Bonjour ẸrùMi, je suis ${user?.name || "client"}${user?.email ? ` (${user.email})` : ""}. `}
+        className="bottom-20 md:bottom-6 md:right-6"
+      />
     </div>
   );
 }

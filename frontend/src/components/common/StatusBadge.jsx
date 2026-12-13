@@ -30,7 +30,8 @@ const SHIPMENT = {
 };
 
 const PAYMENT = {
-  PENDING: "En attente",
+  PENDING: "Preuve attendue",
+  SUBMITTED: "Preuve à vérifier",
   AUTHORIZED: "Autorisé",
   PAID: "Payé",
   FAILED: "Échoué",
@@ -76,6 +77,7 @@ const STATUS_COLOR = {
   // Expéditions
   DRAFT: "slate",
   AWAITING_PAYMENT: "amber",
+  SUBMITTED: "amber",
   PREPARING: "violet",
   IN_TRANSIT: "sky",
   OUT_FOR_DELIVERY: "sky",

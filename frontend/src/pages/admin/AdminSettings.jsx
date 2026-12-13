@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Coins, Warehouse, Truck, MapPin, Boxes, Plus, Trash2 } from "lucide-react";
+import { Coins, Warehouse, Truck, MapPin, Boxes, Plus, Trash2, Wallet, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { AdminPaymentMethods } from "@/components/payment/AdminPaymentMethods";
+import { AdminTeam } from "@/components/admin/AdminTeam";
 
 const SETTING_LABELS = {
   eur_xof_rate: "Taux de change EUR → XOF",
@@ -16,6 +18,9 @@ const SETTING_LABELS = {
   air_delivery_days_min: "Délai aérien min (jours)",
   air_delivery_days_max: "Délai aérien max (jours)",
   default_transport_mode: "Mode de transport par défaut",
+  proxy_commission_percent: "Commission achats pour moi (%)",
+  proxy_commission_min_eur: "Commission achats minimum (€)",
+  support_whatsapp: "Numéro WhatsApp du support (format international, ex. +229 01 97 00 00 00) — vide = bouton masqué",
 };
 
 export default function AdminSettings() {
@@ -71,6 +76,8 @@ export default function AdminSettings() {
           <TabsTrigger value="carriers" data-testid="tab-carriers"><Truck className="mr-1.5 h-4 w-4" />Transporteurs</TabsTrigger>
           <TabsTrigger value="zones" data-testid="tab-zones"><MapPin className="mr-1.5 h-4 w-4" />Zones</TabsTrigger>
           <TabsTrigger value="tariffs" data-testid="tab-tariffs"><Boxes className="mr-1.5 h-4 w-4" />Tarifs</TabsTrigger>
+          <TabsTrigger value="payments" data-testid="tab-payments"><Wallet className="mr-1.5 h-4 w-4" />Paiements</TabsTrigger>
+          <TabsTrigger value="team" data-testid="tab-team"><UserCog className="mr-1.5 h-4 w-4" />Équipe</TabsTrigger>
         </TabsList>
 
         {/* Général — réglages */}
@@ -118,6 +125,16 @@ export default function AdminSettings() {
               { name: "fee_xof", label: "Frais (XOF)", type: "number" },
             ]}
             onSubmit={async (v) => { const { data } = await api.post("/delivery-zones", v); setZones((p) => [...p, data]); }} />
+        </TabsContent>
+
+        {/* Paiements — coordonnées affichées aux clients (confirmation par e-mail) */}
+        <TabsContent value="payments" className="mt-4">
+          <AdminPaymentMethods />
+        </TabsContent>
+
+        {/* Équipe — attribution des rôles (confirmation par e-mail) */}
+        <TabsContent value="team" className="mt-4">
+          <AdminTeam />
         </TabsContent>
 
         {/* Tarifs */}

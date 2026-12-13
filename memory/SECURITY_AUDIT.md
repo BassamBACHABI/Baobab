@@ -1,6 +1,8 @@
 # Audit de sécurité et de qualité — Baobab Cargo (Prompt 10)
 Date : 2026-06-19 · Périmètre : Freight Forwarding (Prompts 1–9)
 
+> Snapshot historique de juin 2026. Depuis décembre 2026, MongoDB a été remplacé par Supabase Postgres. Voir la migration `supabase/migrations/20261206000000_postgres_jsonb_store.sql` et le code d'accès `backend/db.py` pour l'architecture actuelle.
+
 Verdict global : **✅ Conforme.** Aucune faille bloquante trouvée. Un défaut d'affichage
 (statuts en anglais) a été corrigé. Détails ci-dessous, avec preuves.
 
@@ -57,9 +59,9 @@ qui : valide la transition contre une table blanche, refuse en **409** sinon, é
 
 ## 4. Aucune clé secrète dans le code client
 Scan de `frontend/src` : **aucune** occurrence de clé/secret. Le front n'utilise que
-`process.env.REACT_APP_BACKEND_URL`. `EMERGENT_EMAIL_KEY`, `JWT_SECRET`,
+`process.env.REACT_APP_BACKEND_URL`. `JWT_SECRET`,
 `PAYMENT_WEBHOOK_SECRET`, `ADMIN_PASSWORD` sont exclusivement dans `backend/.env` (jamais importés
-côté client). La clé e-mail part uniquement dans l'en-tête `X-Email-Key` côté serveur.
+côté client). Aucun fournisseur d'e-mail externe n'est actuellement configuré.
 
 ## 5. Montants, idempotence, cas limites
 - **Décimal exact** : tous les montants sont stockés en `Decimal128` (`to_money`, quantize 0.01),

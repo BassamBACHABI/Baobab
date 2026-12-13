@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +9,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const FLOW = ["PREPARING", "SHIPPED", "IN_TRANSIT", "ARRIVED_BENIN", "OUT_FOR_DELIVERY", "DELIVERED", "INCIDENT"];
+const SHIPMENT_NEXT = {
+  DRAFT: ["AWAITING_PAYMENT", "INCIDENT"],
+  AWAITING_PAYMENT: ["PAID", "INCIDENT"],
+  PAID: ["PREPARING", "INCIDENT"],
+  PREPARING: ["SHIPPED", "INCIDENT"],
+  SHIPPED: ["IN_TRANSIT", "INCIDENT"],
+  IN_TRANSIT: ["ARRIVED_BENIN", "INCIDENT"],
+  ARRIVED_BENIN: ["OUT_FOR_DELIVERY", "INCIDENT"],
+  OUT_FOR_DELIVERY: ["DELIVERED", "INCIDENT"],
+  INCIDENT: ["IN_TRANSIT", "ARRIVED_BENIN", "OUT_FOR_DELIVERY", "DELIVERED"],
+};
 
 export default function AdminShipmentDetail() {
   const { id } = useParams();
@@ -22,19 +32,25 @@ export default function AdminShipmentDetail() {
   const [form, setForm] = useState({ carrier_id: "", transport_mode: "", tracking_number: "" });
   const [cost, setCost] = useState({ type: "CARRIER", amount: "", currency: "EUR", notes: "" });
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [s, c] = await Promise.all([api.get(`/admin/shipments/${id}`), api.get("/carriers")]);
       setShip(s.data); setCarriers(c.data);
       setForm({ carrier_id: s.data.carrier_id || "", transport_mode: s.data.transport_mode || "AIR", tracking_number: s.data.tracking_number || "" });
+      setTarget((SHIPMENT_NEXT[s.data.status] || [])[0] || "");
     } catch { toast.error("Introuvable."); navigate("/admin/shipments"); } finally { setLoading(false); }
-  };
-  useEffect(() => { load(); }, [id]);
+  }, [id, navigate]);
+  useEffect(() => { load(); }, [load]);
 
   const doTransition = async () => {
     setBusy(true);
     try { await api.post(`/admin/shipments/${id}/transition`, { to_status: target }); toast.success(`Statut → ${STATUS_LABELS.SHIPMENT?.[target] || target}`); await load(); }
     catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
+  };
+  const act = async (fn, ok) => { setBusy(true); try { await fn(); toast.success(ok); await load(); } catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); } };
+  const openPaymentProof = async (paymentId) => {
+    try { const { data } = await api.get(`/admin/payments/${paymentId}/proof`, { responseType: "blob" }); const url = URL.createObjectURL(data); window.open(url, "_blank", "noopener,noreferrer"); setTimeout(() => URL.revokeObjectURL(url), 60_000); }
+    catch (err) { toast.error(apiError(err.response?.data?.detail) || "Impossible d'ouvrir le justificatif."); }
   };
   const saveInfo = async () => {
     setBusy(true);
@@ -50,6 +66,7 @@ export default function AdminShipmentDetail() {
 
   if (loading) return <div className="h-40 animate-pulse rounded-2xl bg-muted" />;
   if (!ship) return null;
+  const allowedTransitions = SHIPMENT_NEXT[ship.status] || [];
 
   return (
     <div className="space-y-6">
@@ -63,7 +80,7 @@ export default function AdminShipmentDetail() {
         <Card className="rounded-2xl border-border"><CardContent className="p-5">
           <h3 className="mb-3 text-sm font-semibold">Colis inclus</h3>
           {(ship.packages || []).map((p) => (<div key={p.id} className="flex items-center justify-between border-t border-border py-2 text-sm first:border-0"><span className="font-mono">{p.reference}</span><StatusBadge status={p.status} /></div>))}
-          {(ship.payments || []).length > 0 && (<><h3 className="mb-2 mt-4 text-sm font-semibold">Paiements</h3>{ship.payments.map((p) => (<div key={p.id} className="flex justify-between py-1 text-sm"><span>{p.amount} {p.currency}</span><StatusBadge status={p.status} /></div>))}</>)}
+          {(ship.payments || []).length > 0 && (<><h3 className="mb-2 mt-4 text-sm font-semibold">Paiements</h3>{ship.payments.map((p) => (<div key={p.id} className="space-y-2 border-t border-border py-3 first:border-0"><div className="flex items-center justify-between text-sm"><span>{p.amount} {p.currency} · {p.payment_method || "Mode non choisi"}</span><StatusBadge status={p.status} /></div>{p.proof_submitted_at && <Button variant="outline" size="sm" onClick={() => openPaymentProof(p.id)}>Voir le justificatif</Button>}{p.status === "SUBMITTED" && <div className="flex gap-2"><Button size="sm" onClick={() => act(() => api.post(`/admin/payments/${p.id}/transition`, { to_status: "PAID", reason: "Justificatif vérifié" }), "Paiement confirmé")}>Confirmer</Button><Button size="sm" variant="outline" onClick={() => act(() => api.post(`/admin/payments/${p.id}/transition`, { to_status: "FAILED", reason: "Justificatif refusé" }), "Justificatif refusé")}>Refuser</Button></div>}</div>))}</>)}
         </CardContent></Card>
 
         <Card className="rounded-2xl border-border"><CardContent className="space-y-4 p-5">
@@ -80,12 +97,14 @@ export default function AdminShipmentDetail() {
           <Button onClick={saveInfo} disabled={busy} variant="outline" className="rounded-xl" data-testid="save-shipment-info">Enregistrer</Button>
           <div className="h-px bg-border" />
           <h3 className="text-sm font-semibold">Faire évoluer le statut</h3>
-          <div className="flex gap-2">
-            <select data-testid="transition-select" value={target} onChange={(e) => setTarget(e.target.value)} className="h-11 flex-1 rounded-xl border border-input bg-background px-3 text-sm">
-              {FLOW.map((s) => (<option key={s} value={s}>{STATUS_LABELS.SHIPMENT?.[s] || s}</option>))}
-            </select>
-            <Button onClick={doTransition} disabled={busy} data-testid="apply-transition" className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Appliquer"}</Button>
-          </div>
+          {allowedTransitions.length === 0 ? <p className="text-sm text-muted-foreground">Aucune action de statut disponible à cette étape.</p> : (
+            <div className="flex gap-2">
+              <select data-testid="transition-select" value={target} onChange={(e) => setTarget(e.target.value)} className="h-11 flex-1 rounded-xl border border-input bg-background px-3 text-sm">
+                {allowedTransitions.map((s) => (<option key={s} value={s}>{STATUS_LABELS.SHIPMENT?.[s] || s}</option>))}
+              </select>
+              <Button onClick={doTransition} disabled={busy || !target} data-testid="apply-transition" className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Appliquer"}</Button>
+            </div>
+          )}
         </CardContent></Card>
       </div>
 
