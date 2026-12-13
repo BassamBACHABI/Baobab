@@ -1,18 +1,21 @@
 # Mise en production — erumi.fr (Vercel + Supabase, plans gratuits)
 
+**En ligne depuis le 13/12/2026.** Ce document décrit la configuration réelle ; les étapes restent valables pour la refaire.
+
 | Élément | Hébergeur | Adresse |
 |---|---|---|
-| Site (React) | Vercel, projet `erumi-web` | `https://erumi.fr` et `https://www.erumi.fr` |
-| API (FastAPI) | Vercel, projet `erumi-api` | `https://api.erumi.fr` |
+| Site (React) | Vercel, projet `erumi-web` | `https://erumi.fr` (`www` redirige en 308 vers `erumi.fr`) |
+| API (FastAPI) | Vercel, projet `erumi-api` | `https://api.erumi.fr` (aussi `https://erumi-api.vercel.app`) |
 | Base de données | Supabase, projet `Erumi Prod` (réf. `hfueragrwoezyuhaxfxz`, Paris `eu-west-3`, PostgreSQL 17) | `db.hfueragrwoezyuhaxfxz.supabase.co` |
 | E-mails | Brevo | `notifications@erumi.fr` |
 | Domaine | IONOS (les DNS restent chez IONOS) | — |
+| Connexion Google | Google Cloud, projet `Erumi` (`dazzling-pier-517612-k1`) | client OAuth `erumi.fr prod` |
 
 > **Choix assumé** : le plan gratuit de Vercel (Hobby) est réservé à un usage non commercial. Vercel peut suspendre un projet qui ne respecte pas ces conditions. En cas de suspension, basculer vers Cloudflare Pages (site) et Render (API), ou passer Vercel en Pro.
 
 ## 0. Pré-requis
 
-Fusionner la pull request `ux/gains-rapides` dans `main` : Vercel déploie la branche `main` en Production.
+Vercel déploie la branche `main` en Production : chaque fusion dans `main` redéploie le site et l'API (et aussi les projets de recette branchés sur le même dépôt).
 
 ## 1. Base Supabase de production
 
@@ -27,13 +30,18 @@ Projet créé le 13/12/2026, distinct de la base de recette :
 | Hôte direct | `db.hfueragrwoezyuhaxfxz.supabase.co` (port 5432) |
 | Schéma | migration `20261206000000_postgres_jsonb_store.sql` appliquée (table `public.app_documents`, RLS active) |
 
-**`SUPABASE_DB_URL`** : **Connect > Transaction pooler**, copier l'URI et y remplacer le mot de passe. Elle a la forme :
+**`SUPABASE_DB_URL`** : bouton **Connect** du projet > onglet **Direct** (chaîne de connexion) > méthode **Transaction pooler** > type **URI**. Valeur :
 
 ```
-postgresql://postgres.hfueragrwoezyuhaxfxz:<MOT_DE_PASSE>@<HÔTE_POOLER>:6543/postgres?sslmode=require
+postgresql://postgres.hfueragrwoezyuhaxfxz:<MOT_DE_PASSE>@aws-0-eu-west-3.pooler.supabase.com:6543/postgres?sslmode=require
 ```
 
-Recopier l'hôte du pooler tel qu'affiché par Supabase (`aws-…-eu-west-3.pooler.supabase.com`). Le mot de passe n'est jamais versionné : il vit dans les variables Vercel et dans `backend/.env` en local.
+Pièges rencontrés lors de la mise en ligne :
+- L'onglet **Serveur** de la fenêtre Connect affiche `https://hfueragrwoezyuhaxfxz.supabase.co` : ce n'est **pas** l'URI de la base (l'API plante avec `invalid DSN: scheme … got 'https'`).
+- Remplacer `[YOUR-PASSWORD]` **crochets compris** : un crochet restant fait échouer la lecture de l'URI (`… does not appear to be an IPv4 or IPv6 address`).
+- Un mot de passe contenant `@ # / : ? [ ] %` casse l'URI : en choisir un fait uniquement de lettres et de chiffres (**Database settings > Reset database password**).
+
+Le mot de passe n'est jamais versionné : il vit dans les variables Vercel (environnement **Production** seul) et dans `backend/.env` en local.
 
 Limites du plan gratuit : 500 Mo, **pas de sauvegardes automatiques** (voir étape 7), projet mis en pause après une semaine sans aucune activité.
 
@@ -41,7 +49,7 @@ Limites du plan gratuit : 500 Mo, **pas de sauvegardes automatiques** (voir éta
 
 Vercel > **Add New > Project** > le dépôt GitHub > **Root Directory : `backend`**. Vercel détecte FastAPI dans `server.py` (Python fixé par `backend/.python-version`). `backend/vercel.json` place l'API à Paris (`cdg1`), à côté de la base : sans ce réglage, Vercel l'exécute aux États-Unis et chaque requête devient nettement plus lente. Si la base change de région, adapter `regions` (Irlande `dub1`, Francfort `fra1`).
 
-Variables (environnement **Production**) :
+Projet `erumi-api`, région `cdg1`, adresse Vercel `https://erumi-api.vercel.app`. Variables :
 
 | Variable | Valeur |
 |---|---|
@@ -56,13 +64,15 @@ Variables (environnement **Production**) :
 | `EMAIL_FROM_ADDRESS` | `notifications@erumi.fr` |
 | `EMAIL_FROM_NAME` | `ẸrùMi` |
 | `EMAIL_REPLY_TO` | votre adresse de support (Gmail possible) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | connexion Google (vide = désactivée) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | client OAuth de l'étape 6 (vide = connexion Google désactivée) |
 | `GOOGLE_REDIRECT_URI` | `https://api.erumi.fr/api/auth/google/callback` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | notifications push (facultatif), `mailto:` + votre adresse |
 
 **Ne pas** définir `SEED_CLIENT_PASSWORD` : il créerait les comptes de démonstration Awa et Koffi.
 
-Puis **Settings > Domains** : ajouter `api.erumi.fr`.
+Une variable modifiée ne s'applique qu'au déploiement suivant : **Deployments > … > Redeploy**. Vérification : `https://erumi-api.vercel.app/api/` répond `{"service":"ẸrùMi API","status":"ok"}` ; en cas d'erreur 500, la cause est dans **Logs** (souvent `SUPABASE_DB_URL`).
+
+Puis **Settings > Domains** : `api.erumi.fr`, environnement Production.
 
 ## 3. Site sur Vercel
 
@@ -74,19 +84,27 @@ Variables (Production) :
 
 Elles sont intégrées au build : redéployer après toute modification. `frontend/vercel.json` gère les routes de l'application, les en-têtes de sécurité et le cache.
 
-**Settings > Domains** : ajouter `erumi.fr` et `www.erumi.fr` (Vercel propose de rediriger l'un vers l'autre).
+Projet `erumi-web`, adresse Vercel `https://erumi-web-nine.vercel.app`.
+
+**Settings > Domains** :
+- `erumi.fr`, environnement Production. **Décocher** « Rediriger le domaine racine vers www » : `erumi.fr` reste l'adresse principale, comme `FRONTEND_URL` et le client Google.
+- `www.erumi.fr`, **Rediriger vers un autre domaine** : `erumi.fr`, redirection permanente 308.
 
 ## 4. DNS chez IONOS
 
-IONOS > **Domaines & SSL > erumi.fr > DNS**. Recopier les valeurs exactes affichées par Vercel dans chaque projet (**Settings > Domains**) ; en général :
+IONOS > **Domaines & SSL > erumi.fr > DNS**. Vercel attribue des valeurs **propres à chaque projet** (affichées dans **Settings > Domains** en cliquant sur « Configuration invalide ») ; les anciennes valeurs génériques `76.76.21.21` / `cname.vercel-dns.com` ne sont plus celles proposées. Configuration en place :
 
 | Nom | Type | Valeur |
 |---|---|---|
-| `@` | A | `76.76.21.21` |
-| `www` | CNAME | `cname.vercel-dns.com` |
-| `api` | CNAME | `cname.vercel-dns.com` |
+| `@` | A | `216.198.79.1` |
+| `www` | CNAME | `089313db2304b481.vercel-dns-017.com` |
+| `api` | CNAME | `5ee584bb89265542.vercel-dns-017.com` |
 
-**Supprimer d'abord** les enregistrements A / AAAA / CNAME créés par IONOS sur `@` et `www` (page de parking), sinon Vercel ne valide pas le domaine. Garder les enregistrements MX si vous utilisez une boîte mail IONOS. Vercel délivre les certificats HTTPS une fois les DNS propagés (quelques minutes à quelques heures).
+L'enregistrement A `@` d'origine (`217.160.0.242`) appartenait au service IONOS « Default Site » (page de parking) : en le modifiant, IONOS propose de désactiver ce service, ce qui supprime aussi l'AAAA `2001:8d8:100f:f000::200` et le TXT `_dep_ws_mutex`. Accepter : un AAAA restant enverrait les visiteurs IPv6 sur la page de parking. Pour revenir en arrière, remettre ces valeurs.
+
+**Ne pas toucher** aux enregistrements mail IONOS : MX `mx00` / `mx01.ionos.fr`, TXT SPF, `_dmarc`, `s1-ionos._domainkey`, `s2-ionos._domainkey`, `autodiscover`.
+
+La propagation a pris quelques minutes ; les certificats HTTPS ont suivi automatiquement. Un ordinateur peut garder l'ancienne adresse en cache jusqu'à une heure (TTL 3600).
 
 ## 5. E-mails (Brevo, gratuit jusqu'à 300 par jour)
 
@@ -96,9 +114,16 @@ IONOS > **Domaines & SSL > erumi.fr > DNS**. Recopier les valeurs exactes affich
 
 ## 6. Connexion Google
 
-Google Cloud Console > **APIs & Services > Credentials** > client OAuth :
-- Origine JavaScript autorisée : `https://erumi.fr`
-- URI de redirection autorisée : `https://api.erumi.fr/api/auth/google/callback`
+Google Cloud, projet `Erumi` (identifiant `dazzling-pier-517612-k1`), **Google Auth Platform** :
+- **Branding** : nom `ẸrùMi`, page d'accueil `https://erumi.fr`, domaine autorisé `erumi.fr`.
+- **Audience** : Externe.
+- **Clients** : `erumi.fr prod`, type Application Web.
+  - Origines JavaScript autorisées : `https://erumi.fr`, `https://www.erumi.fr`
+  - URI de redirection autorisée : `https://api.erumi.fr/api/auth/google/callback`
+
+Le Client ID et le secret vont dans `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (étape 2). Google n'affiche le secret qu'à la création : s'il est perdu, en générer un nouveau dans le client.
+
+> **À faire** : l'application est encore en état **Test** : seuls les « utilisateurs tests » déclarés dans **Audience** peuvent se connecter avec Google (100 au maximum). Pour la publier (**Audience > Publier l'application**), Google exige un lien vers une **politique de confidentialité** publique dans **Branding**, page que le site n'a pas encore. La connexion par e-mail fonctionne pour tous.
 
 ## 7. Vérifications, réglages et sauvegardes
 
