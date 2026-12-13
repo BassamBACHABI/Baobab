@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ShoppingBag, Plus, Trash2, Loader2 } from "lucide-react";
+import { ShoppingBag, Plus, Trash2, Loader2, ExternalLink, ListPlus } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -11,8 +11,29 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 const emptyItem = { product_url: "", name: "", variant: "", quantity: 1, unit_price_est: "", notes: "" };
+
+// Boutiques les plus demandées : le client y choisit ses articles puis colle les liens ici.
+const STORES = [
+  { name: "Shein", url: "https://fr.shein.com", bg: "#000000", fg: "#FFFFFF" },
+  { name: "Zara", url: "https://www.zara.com/fr/", bg: "#FFFFFF", fg: "#000000" },
+  { name: "H&M", url: "https://www2.hm.com/fr_fr/", bg: "#E50010", fg: "#FFFFFF" },
+  { name: "Amazon", url: "https://www.amazon.fr", bg: "#232F3E", fg: "#FF9900" },
+  { name: "Zalando", url: "https://www.zalando.fr", bg: "#FF6900", fg: "#FFFFFF" },
+  { name: "Kiabi", url: "https://www.kiabi.com", bg: "#003DA5", fg: "#FFFFFF" },
+  { name: "Decathlon", url: "https://www.decathlon.fr", bg: "#3643BA", fg: "#FFFFFF" },
+  { name: "Sephora", url: "https://www.sephora.fr", bg: "#000000", fg: "#FFFFFF" },
+];
+
+// Extrait tous les liens d'un texte collé (un par ligne, séparés par des espaces, ou mêlés à du texte).
+function extractUrls(text) {
+  // Un champ d'une ligne colle les liens bout à bout : on coupe aussi devant chaque « http ».
+  const found = text.match(/https?:\/\/.+?(?=https?:\/\/|[\s<>"']|$)/gi);
+  if (found) return found;
+  return text.split(/\s+/).map((t) => t.trim()).filter((t) => /^[\w-]+(\.[\w-]+)+\/\S*/.test(t));
+}
 
 // Le lien suffit : boutique et nom de l'article s'en déduisent quand le client ne les précise pas.
 function parseProductUrl(raw) {
@@ -47,6 +68,36 @@ export default function ClientProxy() {
   const setItem = (i, k, v) => setItems((arr) => arr.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)));
   const addItem = () => setItems((arr) => [...arr, { ...emptyItem }]);
   const removeItem = (i) => setItems((arr) => arr.filter((_, idx) => idx !== i));
+  const [bulk, setBulk] = useState("");
+
+  // Ajoute un article par lien, en remplaçant les lignes encore vides.
+  const addLinks = (urls) => {
+    if (!urls.length) return 0;
+    setItems((arr) => {
+      const kept = arr.filter((it) => it.product_url.trim() || it.name.trim());
+      return [...kept, ...urls.map((u) => ({ ...emptyItem, product_url: u }))];
+    });
+    return urls.length;
+  };
+  const addBulk = () => {
+    const n = addLinks(extractUrls(bulk));
+    if (!n) { toast.error("Aucun lien trouvé. Collez les liens des produits, un par ligne."); return; }
+    toast.success(n > 1 ? `${n} articles ajoutés` : "1 article ajouté");
+    setBulk("");
+  };
+  // Plusieurs liens collés dans un seul champ : on les répartit automatiquement.
+  const onUrlChange = (i, value) => {
+    const urls = extractUrls(value);
+    if (urls.length > 1) {
+      setItems((arr) => {
+        const before = arr.slice(0, i), after = arr.slice(i + 1);
+        return [...before, { ...arr[i], product_url: urls[0] }, ...urls.slice(1).map((u) => ({ ...emptyItem, product_url: u })), ...after];
+      });
+      toast.success(`${urls.length} articles ajoutés`);
+      return;
+    }
+    setItem(i, "product_url", value);
+  };
 
   const submit = async () => {
     const filled = items.filter((it) => it.product_url.trim() || it.name.trim());
@@ -85,13 +136,36 @@ export default function ClientProxy() {
         }
       />
 
+      <Card className="rounded-2xl border-border" data-testid="proxy-stores"><CardContent className="space-y-3 p-5">
+        <div>
+          <h3 className="text-sm font-semibold">Faites votre shopping</h3>
+          <p className="text-xs text-muted-foreground">Ouvrez une boutique, choisissez vos articles, copiez leurs liens puis collez-les dans votre demande. Toute autre boutique européenne est aussi acceptée.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {STORES.map((st) => (
+            <a key={st.name} href={st.url} target="_blank" rel="noopener noreferrer" data-testid={`store-${st.name}`}
+               onClick={() => setCreating(true)}
+               title={`Ouvrir ${st.name} dans un nouvel onglet`}
+               className="group flex h-14 items-center justify-center gap-1.5 rounded-xl border border-border text-sm font-bold tracking-wide transition hover:opacity-90 hover:shadow-sm"
+               style={{ backgroundColor: st.bg, color: st.fg }}>
+              {st.name}<ExternalLink className="h-3 w-3 opacity-60 group-hover:opacity-100" />
+            </a>
+          ))}
+        </div>
+      </CardContent></Card>
+
       {creating && (
         <Card className="rounded-2xl border-accent/40 bg-accent/5 shadow-none" data-testid="proxy-create-form">
           <CardContent className="space-y-4 p-5">
             <h3 className="text-sm font-semibold">Articles à acheter</h3>
+            <div className="space-y-2 rounded-xl border border-dashed border-accent/50 bg-card p-4">
+              <Label className="text-xs">Plusieurs articles ? Collez tous les liens d'un coup (un par ligne)</Label>
+              <Textarea data-testid="bulk-links" value={bulk} onChange={(e) => setBulk(e.target.value)} rows={3} className="rounded-xl text-sm" placeholder={"https://fr.shein.com/…\nhttps://www.zara.com/fr/…"} />
+              <Button type="button" onClick={addBulk} disabled={!bulk.trim()} variant="outline" className="rounded-xl" data-testid="bulk-add-btn"><ListPlus className="mr-1.5 h-4 w-4" /> Ajouter ces liens</Button>
+            </div>
             {items.map((it, i) => (
               <div key={i} className="rounded-xl border border-border bg-card p-4" data-testid={`proxy-item-${i}`}>
-                <div className="space-y-1"><Label className="text-xs">Lien du produit *</Label><Input data-testid={`item-url-${i}`} type="url" inputMode="url" value={it.product_url} onChange={(e) => setItem(i, "product_url", e.target.value)} className="h-11 rounded-xl" placeholder="Collez le lien (Amazon, Zara, Shein…)" /></div>
+                <div className="space-y-1"><Label className="text-xs">Lien du produit *</Label><Input data-testid={`item-url-${i}`} inputMode="url" value={it.product_url} onChange={(e) => onUrlChange(i, e.target.value)} className="h-11 rounded-xl" placeholder="Collez le lien (Amazon, Zara, Shein…)" /></div>
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <div className="space-y-1"><Label className="text-xs">Quantité</Label><Input type="number" min="1" inputMode="numeric" data-testid={`item-qty-${i}`} value={it.quantity} onChange={(e) => setItem(i, "quantity", e.target.value)} className="h-10 rounded-xl" /></div>
                   <div className="space-y-1"><Label className="text-xs">Prix indicatif (€)</Label><Input type="number" step="0.01" inputMode="decimal" data-testid={`item-price-${i}`} value={it.unit_price_est} onChange={(e) => setItem(i, "unit_price_est", e.target.value)} className="h-10 rounded-xl" /></div>
