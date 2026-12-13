@@ -155,7 +155,7 @@ async def seed_users():
     if admin_email and admin_password and not await db.auth_users.find_one({"email": admin_email}):
         await create_account(
             email=admin_email, password=admin_password,
-            first_name="Administrateur", last_name="Baobab", role="ADMIN",
+            first_name="Administrateur", last_name="ẸrùMi", role="ADMIN",
             with_forwarding=False,
         )
 
