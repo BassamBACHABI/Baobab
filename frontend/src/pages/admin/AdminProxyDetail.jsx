@@ -37,7 +37,12 @@ export default function AdminProxyDetail() {
   const onPhoto = (e) => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => setPhotoData(r.result); r.readAsDataURL(f); };
   const saveHub = async () => {
     setBusy(true);
-    try { await api.post(`/admin/proxy-orders/${id}/hub-details`, { weight_kg: Number(weight), photo: photoData || undefined }); toast.success("Poids & photo enregistrés"); await load(); }
+    try {
+      await api.post(`/admin/proxy-orders/${id}/hub-details`, { weight_kg: Number(weight), photo: photoData || undefined });
+      await api.post(`/admin/proxy-orders/${id}/receive`, {});
+      toast.success("Réception confirmée. Le devis d’expédition a été envoyé au client.");
+      await load();
+    }
     catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
   };
   const openPaymentProof = async (paymentId) => {
@@ -91,34 +96,42 @@ export default function AdminProxyDetail() {
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Calculator className="mr-1.5 h-4 w-4" /> {order.quote ? "Recalculer" : "Calculer le devis"}</>}
               </Button>
             )}
-            {order.status === "PAID" && (
-              <Button onClick={() => act(() => api.post(`/admin/proxy-orders/${id}/receive`, {}), "Marqué reçu au hub")} disabled={busy} data-testid="proxy-receive-btn" variant="outline" className="rounded-xl">
-                <PackageCheck className="mr-1.5 h-4 w-4" /> Marquer reçu au hub
-              </Button>
-            )}
             {!["RECEIVED", "CANCELLED"].includes(order.status) && (
               <Button onClick={() => act(() => api.post(`/admin/proxy-orders/${id}/cancel`), "Annulée")} disabled={busy} data-testid="proxy-cancel-btn" variant="outline" className="rounded-xl text-red-600">
                 <Ban className="mr-1.5 h-4 w-4" /> Annuler
               </Button>
             )}
           </div>
-          {order.status === "PAID" && (
-            <p className="text-xs text-muted-foreground">Astuce : réceptionnez les articles comme un colis normal (référence {order.customer_reference || "client"}) dans « Colis », puis marquez la commande reçue.</p>
-          )}
           {(order.payments || []).length > 0 && <div className="space-y-3 border-t border-border pt-4"><h4 className="text-sm font-semibold">Paiements</h4>{order.payments.map((p) => <div key={p.id} className="space-y-2 rounded-xl border border-border p-3"><div className="flex items-center justify-between text-sm"><span>{p.amount} {p.currency} · {p.payment_method || "Mode non choisi"}</span><StatusBadge status={p.status} /></div>{p.proof_submitted_at && <Button variant="outline" size="sm" onClick={() => openPaymentProof(p.id)}>Voir le justificatif</Button>}{p.status === "SUBMITTED" && <div className="flex gap-2"><Button size="sm" onClick={() => act(() => api.post(`/admin/payments/${p.id}/transition`, { to_status: "PAID", reason: "Justificatif vérifié" }), "Paiement confirmé")}>Confirmer</Button><Button size="sm" variant="outline" onClick={() => act(() => api.post(`/admin/payments/${p.id}/transition`, { to_status: "FAILED", reason: "Justificatif refusé" }), "Justificatif refusé")}>Refuser</Button></div>}</div>)}</div>}
         </CardContent></Card>
       </div>
 
-      {["PAID", "RECEIVED"].includes(order.status) && (
+      {order.status === "PAID" && (
         <Card className="rounded-2xl border-border" data-testid="proxy-hub-form"><CardContent className="space-y-4 p-5">
-          <h3 className="text-sm font-semibold flex items-center gap-2"><Scale className="h-4 w-4 text-accent" /> Réception au hub (poids & photo)</h3>
-          <p className="text-xs text-muted-foreground">Ajoutez le poids et une photo de la commande reçue avant de la marquer « reçue ». Le client pourra ensuite valider l'expédition.</p>
+          <h3 className="text-sm font-semibold flex items-center gap-2"><Scale className="h-4 w-4 text-accent" /> Confirmer la réception au hub</h3>
+          <p className="text-xs text-muted-foreground">Indiquez le poids de la commande reçue (photo facultative). Le devis d’expédition part automatiquement au client.</p>
           <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1"><Label className="text-xs">Poids reçu (kg)</Label><Input type="number" step="0.01" data-testid="hub-weight" value={weight} onChange={(e) => setWeight(e.target.value)} className="h-11 w-32 rounded-xl" /></div>
+            <div className="space-y-1"><Label className="text-xs">Poids reçu (kg) *</Label><Input type="number" step="0.01" data-testid="hub-weight" value={weight} onChange={(e) => setWeight(e.target.value)} className="h-11 w-32 rounded-xl" /></div>
             <div className="space-y-1"><Label className="text-xs">Photo</Label><Input type="file" accept="image/*" data-testid="hub-photo" onChange={onPhoto} className="h-11 rounded-xl" /></div>
-            <Button onClick={saveHub} disabled={busy || !weight} data-testid="save-hub-btn" className="h-11 rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Enregistrer</Button>
+            <Button onClick={saveHub} disabled={busy || !(Number(weight) > 0)} data-testid="proxy-receive-btn" className="h-11 rounded-xl bg-accent text-white hover:bg-[#D45A2C]">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <><PackageCheck className="mr-1.5 h-4 w-4" /> Confirmer la réception</>}
+            </Button>
           </div>
-          {(photoData || order.received_photo) && <img src={photoData || order.received_photo} alt="Commande reçue" className="max-h-56 rounded-xl border border-border object-cover" />}
+          {photoData && <img src={photoData} alt="Commande reçue" className="max-h-56 rounded-xl border border-border object-cover" />}
+        </CardContent></Card>
+      )}
+
+      {order.status === "RECEIVED" && (
+        <Card className="rounded-2xl border-border" data-testid="proxy-hub-summary"><CardContent className="space-y-3 p-5">
+          <h3 className="text-sm font-semibold flex items-center gap-2"><Scale className="h-4 w-4 text-accent" /> Reçu au hub</h3>
+          <p className="text-sm">Poids reçu : <span className="font-medium">{order.received_weight_kg} kg</span></p>
+          {order.shipment ? (
+            <button type="button" onClick={() => navigate(`/admin/shipments/${order.shipment.id}`)} data-testid="proxy-shipment-link" className="flex w-full items-center justify-between rounded-xl border border-border p-3 text-left hover:bg-secondary/50">
+              <span><span className="font-mono text-sm font-semibold">{order.shipment.reference}</span><span className="ml-2 text-xs text-muted-foreground">{order.shipment.cost_eur} € · {order.shipment.cost_xof} FCFA</span></span>
+              <span className="flex items-center gap-2"><StatusBadge status={order.shipment.status} /><ExternalLink className="h-4 w-4 text-muted-foreground" /></span>
+            </button>
+          ) : <p className="text-xs text-muted-foreground">Aucun devis d’expédition n’a pu être créé (vérifiez qu’une zone point relais est active).</p>}
+          {order.received_photo && <img src={order.received_photo} alt="Commande reçue" className="max-h-56 rounded-xl border border-border object-cover" />}
         </CardContent></Card>
       )}
 

@@ -1611,6 +1611,12 @@ async def admin_attach(pid: str, body: AttachIn, user=Depends(require_roles("ADM
     await db.packages.update_one({"_id": oid(pid)}, {"$set": {"user_id": fwd["user_id"], "forwarding_address_id": str(fwd["_id"]), "hub_id": pkg.get("hub_id") or fwd.get("hub_id"), "updated_at": now_utc()}})
     await write_audit(user["id"], "PACKAGE_ATTACH", "PACKAGE", pid, {"user_id": None}, {"user_id": fwd["user_id"]})
     await transition_status("PACKAGE", pid, "RECEIVED", user["id"], "Rattachement client")
+    # Colis déjà pesé à la réception : mise en stock directe et devis envoyé au client.
+    await transition_status("PACKAGE", pid, "INSPECTED", user["id"], "Inspection")
+    await transition_status("PACKAGE", pid, "STORED", user["id"], "Mise en stock")
+    if not await auto_quote_package(pid, user["id"]):
+        await push_to_user(fwd["user_id"], "Colis reçu",
+                           f"Votre colis {pkg.get('reference')} est arrivé au hub.", "/client/parcels")
     return serialize(await db.packages.find_one({"_id": oid(pid)}))
 
 
@@ -1832,6 +1838,12 @@ async def admin_proxy_order(pid: str, user=Depends(require_roles("ADMIN"))):
         out["customer_reference"] = fwd["customer_reference"] if fwd else None
     out["payments"] = [_payment_public(p) for p in await db.payments.find({"order_id": pid}).to_list(50)]
     out["history"] = serialize(await db.status_history.find({"entity_type": "PROXY_ORDER", "entity_id": pid}).sort("created_at", 1).to_list(200))
+    out["shipment"] = None
+    if doc.get("shipment_id"):
+        ship = await db.shipments.find_one({"_id": oid(doc["shipment_id"])})
+        if ship:
+            out["shipment"] = {"id": str(ship["_id"]), "reference": ship.get("reference"), "status": ship.get("status"),
+                               "cost_eur": ship.get("cost_eur"), "cost_xof": ship.get("cost_xof")}
     return out
 
 
@@ -1865,6 +1877,8 @@ async def admin_proxy_hub_details(pid: str, body: ProxyHubIn, user=Depends(requi
         raise HTTPException(status_code=404, detail="Commande introuvable")
     if po.get("status") not in ("PAID", "RECEIVED"):
         raise HTTPException(status_code=409, detail="Ajout du poids/photo possible après paiement")
+    if po.get("shipment_id"):
+        raise HTTPException(status_code=409, detail="Le devis d'expédition est déjà émis : le poids ne peut plus être modifié")
     upd = {"received_weight_kg": to_money(body.weight_kg), "updated_at": now_utc()}
     if body.photo:
         upd["received_photo"] = body.photo

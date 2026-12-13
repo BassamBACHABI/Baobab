@@ -21,7 +21,7 @@ export default function ClientHome() {
   const [packages, setPackages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [due, setDue] = useState({ eur: 0, xof: 0 });
+  const [due, setDue] = useState({ eur: 0, xof: 0, link: "/client/shipments" });
 
   useEffect(() => {
     (async () => {
@@ -35,9 +35,16 @@ export default function ClientHome() {
         setFwd(f.data?.[0] || null);
         setPackages(p.data || []);
         let eur = 0, xof = 0;
-        (s.data || []).filter((x) => x.status === "AWAITING_PAYMENT").forEach((x) => { eur += Number(x.cost_eur || 0); xof += Number(x.cost_xof || 0); });
-        (pr.data || []).filter((x) => x.status === "QUOTED").forEach((x) => { eur += Number(x.total_eur || 0); xof += Number(x.total_xof || 0); });
-        setDue({ eur, xof });
+        const dueShipments = (s.data || []).filter((x) => x.status === "AWAITING_PAYMENT");
+        const dueOrders = (pr.data || []).filter((x) => x.status === "QUOTED");
+        dueShipments.forEach((x) => { eur += Number(x.cost_eur || 0); xof += Number(x.cost_xof || 0); });
+        dueOrders.forEach((x) => { eur += Number(x.total_eur || 0); xof += Number(x.total_xof || 0); });
+        // Un seul montant à régler : on ouvre directement le devis concerné.
+        let link = dueShipments.length ? "/client/shipments" : "/client/proxy";
+        if (dueShipments.length + dueOrders.length === 1) {
+          link = dueShipments.length ? `/client/shipments/${dueShipments[0].id}` : `/client/proxy/${dueOrders[0].id}`;
+        }
+        setDue({ eur, xof, link });
       } catch {
         toast.error("Impossible de charger vos données.");
       } finally {
@@ -138,7 +145,7 @@ export default function ClientHome() {
             <div className="text-right"><p className="text-lg font-bold text-foreground" data-testid="due-eur">{due.eur.toFixed(2).replace(".", ",")} €</p><p className="text-[10px] uppercase text-muted-foreground">EUR</p></div>
             <div className="text-right"><p className="text-lg font-bold text-foreground" data-testid="due-xof">{Math.round(due.xof).toLocaleString("fr-FR")} FCFA</p><p className="text-[10px] uppercase text-muted-foreground">XOF</p></div>
             {due.eur > 0 && (
-              <Button asChild size="sm" className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]" data-testid="pay-due-btn"><Link to="/client/shipments">Régler</Link></Button>
+              <Button asChild size="sm" className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]" data-testid="pay-due-btn"><Link to={due.link}>Régler</Link></Button>
             )}
           </div>
         </CardContent>
