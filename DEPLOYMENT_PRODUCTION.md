@@ -16,7 +16,7 @@ Fusionner la pull request `ux/gains-rapides` dans `main` : Vercel déploie la br
 
 ## 1. Base Supabase de production
 
-1. Créer un **nouveau** projet Supabase (région Europe, ex. Francfort). Ne pas réutiliser la base de recette.
+1. Créer un **nouveau** projet Supabase, région **eu-west-3 (Paris)**. Ne pas réutiliser la base de recette.
 2. **SQL Editor** : exécuter `supabase/migrations/20261206000000_postgres_jsonb_store.sql`.
 3. **Connect > Transaction pooler** : copier l'URI, y remplacer le mot de passe. C'est `SUPABASE_DB_URL`.
 
@@ -24,7 +24,7 @@ Limites du plan gratuit : 500 Mo, **pas de sauvegardes automatiques** (voir éta
 
 ## 2. API sur Vercel
 
-Vercel > **Add New > Project** > le dépôt GitHub > **Root Directory : `backend`**. Vercel détecte FastAPI dans `server.py` (Python fixé par `backend/.python-version`).
+Vercel > **Add New > Project** > le dépôt GitHub > **Root Directory : `backend`**. Vercel détecte FastAPI dans `server.py` (Python fixé par `backend/.python-version`). `backend/vercel.json` place l'API à Paris (`cdg1`), à côté de la base : sans ce réglage, Vercel l'exécute aux États-Unis et chaque requête devient nettement plus lente. Si la base change de région, adapter `regions` (Irlande `dub1`, Francfort `fra1`).
 
 Variables (environnement **Production**) :
 
