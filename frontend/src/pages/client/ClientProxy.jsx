@@ -17,14 +17,14 @@ const emptyItem = { product_url: "", name: "", variant: "", quantity: 1, unit_pr
 
 // Boutiques les plus demandées : le client y choisit ses articles puis colle les liens ici.
 const STORES = [
-  { name: "Shein", url: "https://fr.shein.com", bg: "#000000", fg: "#FFFFFF" },
-  { name: "Zara", url: "https://www.zara.com/fr/", bg: "#FFFFFF", fg: "#000000" },
-  { name: "H&M", url: "https://www2.hm.com/fr_fr/", bg: "#E50010", fg: "#FFFFFF" },
-  { name: "Amazon", url: "https://www.amazon.fr", bg: "#232F3E", fg: "#FF9900" },
-  { name: "Zalando", url: "https://www.zalando.fr", bg: "#FF6900", fg: "#FFFFFF" },
-  { name: "Kiabi", url: "https://www.kiabi.com", bg: "#003DA5", fg: "#FFFFFF" },
-  { name: "Decathlon", url: "https://www.decathlon.fr", bg: "#3643BA", fg: "#FFFFFF" },
-  { name: "Sephora", url: "https://www.sephora.fr", bg: "#000000", fg: "#FFFFFF" },
+  { name: "Shein", url: "https://fr.shein.com", icon: "/stores/shein.png" },
+  { name: "Zara", url: "https://www.zara.com/fr/", icon: "/stores/zara.png" },
+  { name: "H&M", url: "https://www2.hm.com/fr_fr/", icon: "/stores/hm.png" },
+  { name: "Amazon", url: "https://www.amazon.fr", icon: "/stores/amazon.png" },
+  { name: "Zalando", url: "https://www.zalando.fr", icon: "/stores/zalando.png" },
+  { name: "Kiabi", url: "https://www.kiabi.com", icon: "/stores/kiabi.png" },
+  { name: "Decathlon", url: "https://www.decathlon.fr", icon: "/stores/decathlon.png" },
+  { name: "Sephora", url: "https://www.sephora.fr", icon: "/stores/sephora.png" },
 ];
 
 // Extrait tous les liens d'un texte collé (un par ligne, séparés par des espaces, ou mêlés à du texte).
@@ -139,19 +139,23 @@ export default function ClientProxy() {
       <Card className="rounded-2xl border-border" data-testid="proxy-stores"><CardContent className="space-y-3 p-5">
         <div>
           <h3 className="text-sm font-semibold">Faites votre shopping</h3>
-          <p className="text-xs text-muted-foreground">Ouvrez une boutique, choisissez vos articles, copiez leurs liens puis collez-les dans votre demande. Toute autre boutique européenne est aussi acceptée.</p>
+          <p className="text-xs text-muted-foreground">Ouvrez une boutique, choisissez vos articles, copiez leurs liens puis collez-les dans votre demande.</p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {STORES.map((st) => (
             <a key={st.name} href={st.url} target="_blank" rel="noopener noreferrer" data-testid={`store-${st.name}`}
                onClick={() => setCreating(true)}
                title={`Ouvrir ${st.name} dans un nouvel onglet`}
-               className="group flex h-14 items-center justify-center gap-1.5 rounded-xl border border-border text-sm font-bold tracking-wide transition hover:opacity-90 hover:shadow-sm"
-               style={{ backgroundColor: st.bg, color: st.fg }}>
-              {st.name}<ExternalLink className="h-3 w-3 opacity-60 group-hover:opacity-100" />
+               className="group flex h-14 items-center gap-2.5 rounded-xl border border-border bg-card px-3 text-sm font-semibold transition hover:border-accent/60 hover:shadow-sm">
+              <img src={st.icon} alt="" width={32} height={32} loading="lazy" className="h-8 w-8 shrink-0 rounded-lg border border-border bg-white object-contain" />
+              <span className="flex-1 truncate">{st.name}</span>
+              <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-60 group-hover:opacity-100" />
             </a>
           ))}
         </div>
+        <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground" data-testid="proxy-any-store">
+          <span className="font-semibold">Vous n’êtes pas limité à ces boutiques :</span> commandez sur n’importe quel site qui livre en Europe, il suffit de coller le lien de l’article.
+        </p>
       </CardContent></Card>
 
       {creating && (
@@ -165,7 +169,7 @@ export default function ClientProxy() {
             </div>
             {items.map((it, i) => (
               <div key={i} className="rounded-xl border border-border bg-card p-4" data-testid={`proxy-item-${i}`}>
-                <div className="space-y-1"><Label className="text-xs">Lien du produit *</Label><Input data-testid={`item-url-${i}`} inputMode="url" value={it.product_url} onChange={(e) => onUrlChange(i, e.target.value)} className="h-11 rounded-xl" placeholder="Collez le lien (Amazon, Zara, Shein…)" /></div>
+                <div className="space-y-1"><Label className="text-xs">Lien du produit *</Label><Input data-testid={`item-url-${i}`} inputMode="url" value={it.product_url} onChange={(e) => onUrlChange(i, e.target.value)} className="h-11 rounded-xl" placeholder="Collez le lien de l’article (n’importe quel site)" /></div>
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <div className="space-y-1"><Label className="text-xs">Quantité</Label><Input type="number" min="1" inputMode="numeric" data-testid={`item-qty-${i}`} value={it.quantity} onChange={(e) => setItem(i, "quantity", e.target.value)} className="h-10 rounded-xl" /></div>
                   <div className="space-y-1"><Label className="text-xs">Prix indicatif (€)</Label><Input type="number" step="0.01" inputMode="decimal" data-testid={`item-price-${i}`} value={it.unit_price_est} onChange={(e) => setItem(i, "unit_price_est", e.target.value)} className="h-10 rounded-xl" /></div>
