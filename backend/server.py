@@ -23,7 +23,7 @@ from models import (
     PaymentIn, CostIn, ForgotIn, ResetIn, DeclareIn, ReceiveIn, AttachIn,
     QuoteIn, ShipmentUpdateIn, PrefIn,
     PushSubscribeIn, PushUnsubscribeIn, ProxyOrderIn, ProxyReceiveIn,
-    ProxyHubIn, ProxyShipIn, SupportMsgIn, TariffUpdateIn,
+    ProxyHubIn, ProxyShipIn, SupportMsgIn, TariffUpdateIn, DeliveryModeIn,
 )
 from security import (
     verify_password, hash_password, create_access_token, get_current_user, require_roles,
@@ -710,7 +710,7 @@ async def my_tracking(sid: str, user=Depends(get_current_user)):
     return serialize(await db.tracking_events.find({"shipment_id": sid}).sort("occurred_at", 1).to_list(200))
 
 
-async def _price_for_weight(total_bill, zone, transport_mode, origin_country_id=None):
+async def _price_for_weight(total_bill, zone, transport_mode, origin_country_id=None, include_delivery=True):
     q = {"destination_country_code": "BJ", "service_type": "FREIGHT_FORWARDING", "transport_mode": transport_mode, "active": True}
     if origin_country_id:
         q["origin_country_id"] = origin_country_id
@@ -724,7 +724,8 @@ async def _price_for_weight(total_bill, zone, transport_mode, origin_country_id=
     rate = to_decimal(await get_setting("eur_xof_rate", 655.957))
     divisor = int(await get_setting("volumetric_divisor", 5000))
     transport_eur = to_decimal(tariff["fixed_fee"]) + to_decimal(tariff["price_per_kg"]) * total_bill
-    delivery_xof = to_decimal(zone["fee_xof"])
+    # Devis automatiques : livraison en point relais offerte, livraison à domicile réglée à part par le client.
+    delivery_xof = to_decimal(zone["fee_xof"]) if include_delivery else Decimal("0")
     delivery_eur = delivery_xof / rate
     total_eur = transport_eur + delivery_eur
     total_xof = total_eur * rate
@@ -735,6 +736,7 @@ async def _price_for_weight(total_bill, zone, transport_mode, origin_country_id=
         "transport_eur": _q2(transport_eur), "delivery_fee_xof": _q2(delivery_xof),
         "delivery_fee_eur": _q2(delivery_eur), "total_eur": _q2(total_eur), "total_xof": _q2(total_xof),
         "zone_id": str(zone["_id"]), "zone_name": zone["name"], "zone_city": zone["city"],
+        "delivery_included": include_delivery,
     }
     return snap, total_eur, total_xof
 
@@ -765,6 +767,174 @@ async def compute_quote(package_ids, delivery_zone_id, transport_mode, user):
     hub = await db.logistic_hubs.find_one({"_id": oid(hub_id)}) if hub_id else None
     snap, total_eur, total_xof = await _price_for_weight(total_bill, zone, transport_mode, hub.get("country_id") if hub else None)
     return pkgs, zone, snap, total_bill, total_eur, total_xof
+
+
+# ============ DEVIS AUTOMATIQUE À LA RÉCEPTION AU HUB ============
+# Dès qu'un colis client est stocké (ou qu'un achat proxy est reçu), une expédition « en attente de
+# paiement » est créée avec son devis : le client n'a plus qu'à le valider en envoyant sa preuve de paiement.
+# Livraison en point relais incluse gratuitement ; livraison à domicile possible, frais réglés à part.
+AUTO_QUOTE_TRANSPORT = "AIR"
+
+
+async def _default_pickup_zone():
+    zones = await db.delivery_zones.find({"active": True, "delivery_mode": "PICKUP_POINT"}).sort("created_at", 1).to_list(50)
+    return zones[0] if zones else None
+
+
+async def _shipment_has_submitted_payment(sid):
+    return bool(await db.payments.find_one({"shipment_id": sid, "status": {"$in": ["SUBMITTED", "AUTHORIZED", "PAID"]}}))
+
+
+async def _quote_editable(ship):
+    """Un devis automatique reste modifiable tant qu'aucun justificatif n'a été envoyé."""
+    return (ship and ship.get("auto_quote") and ship.get("status") == "AWAITING_PAYMENT"
+            and not await _shipment_has_submitted_payment(str(ship["_id"])))
+
+
+async def _reprice_shipment(sid, actor_id, reason):
+    """Recalcule le devis d'une expédition automatique sur le poids de tous ses colis."""
+    ship = await db.shipments.find_one({"_id": oid(sid)})
+    links = await db.shipment_packages.find({"shipment_id": sid}).to_list(200)
+    pkgs = [p for p in [await db.packages.find_one({"_id": oid(l["package_id"])}) for l in links] if p]
+    total_bill = sum((to_decimal(p.get("billable_weight_kg")) or Decimal("0") for p in pkgs), Decimal("0"))
+    zone = await db.delivery_zones.find_one({"_id": oid(ship["delivery_zone_id"])})
+    hub = await db.logistic_hubs.find_one({"_id": oid(ship["origin_hub_id"])}) if ship.get("origin_hub_id") else None
+    snap, total_eur, total_xof = await _price_for_weight(
+        total_bill, zone, ship.get("transport_mode") or AUTO_QUOTE_TRANSPORT,
+        hub.get("country_id") if hub else None, include_delivery=False)
+    changes = {"total_billable_weight_kg": to_money(total_bill), "cost_eur": to_money(total_eur),
+               "cost_xof": to_money(total_xof), "tariff_snapshot": snap, "updated_at": now_utc()}
+    await db.shipments.update_one({"_id": oid(sid)}, {"$set": changes})
+    # Un paiement ouvert mais sans justificatif suit le nouveau montant.
+    for pay in await db.payments.find({"shipment_id": sid, "status": "PENDING"}).to_list(20):
+        await db.payments.update_one({"_id": pay["_id"]}, {"$set": {"amount": to_money(total_xof)}})
+    await write_audit(actor_id, "SHIPMENT_REQUOTE", "SHIPMENT", sid,
+                      {k: ship.get(k) for k in ("total_billable_weight_kg", "cost_eur", "cost_xof")}, snap)
+    return await db.shipments.find_one({"_id": oid(sid)}), len(pkgs)
+
+
+async def _send_quote_updated(ship, count):
+    from status_notify import render_quote_email  # import tardif : évite une dépendance circulaire
+    prof = await db.profiles.find_one({"_id": oid(ship["user_id"])})
+    if not prof or not prof.get("email"):
+        return
+    rendered = render_quote_email(ship, prof, updated=True)
+    sid = str(ship["_id"])
+    await notify_event("status_shipment_quote_updated", "SHIPMENT", f"{sid}:{count}:{ship.get('cost_xof')}",
+                       to_email=prof["email"], user_id=ship["user_id"], rendered=rendered, essential=True)
+
+
+async def _create_auto_shipment(user_id, zone, snap, total_bill, total_eur, total_xof, actor_id, *,
+                                origin_hub_id=None, proxy_order_id=None, reason="Devis automatique"):
+    ref = await gen_reference("SHP", db.shipments)
+    doc = {
+        "reference": ref, "user_id": user_id, "origin_hub_id": origin_hub_id,
+        "destination_country_code": "BJ", "destination_city": zone["city"],
+        "delivery_zone_id": str(zone["_id"]), "delivery_mode": "PICKUP_POINT",
+        "carrier_id": None, "transport_mode": AUTO_QUOTE_TRANSPORT, "proxy_order_id": proxy_order_id,
+        "total_billable_weight_kg": to_money(total_bill), "cost_eur": to_money(total_eur),
+        "cost_xof": to_money(total_xof), "tariff_snapshot": snap, "tracking_number": None,
+        "auto_quote": True, "status": "DRAFT", "created_at": now_utc(),
+    }
+    res = await db.shipments.insert_one(doc)
+    sid = str(res.inserted_id)
+    await db.status_history.insert_one({"entity_type": "SHIPMENT", "entity_id": sid, "from_status": None, "to_status": "DRAFT", "actor_id": actor_id, "reason": reason, "created_at": now_utc()})
+    await write_audit(actor_id, "SHIPMENT_CREATE", "SHIPMENT", sid, None, snap)
+    # Le passage en « attente de paiement » envoie l'e-mail « Devis disponible » au client.
+    await transition_status("SHIPMENT", sid, "AWAITING_PAYMENT", actor_id, "Devis disponible")
+    return sid, ref
+
+
+async def auto_quote_package(pid, actor_id):
+    """Crée (ou complète) le devis d'expédition d'un colis stocké. Ne lève jamais d'exception."""
+    try:
+        pkg = await db.packages.find_one({"_id": oid(pid)})
+        if not pkg or not pkg.get("user_id") or pkg.get("status") != "STORED":
+            return None
+        if not to_decimal(pkg.get("billable_weight_kg")):
+            return None  # devis dès la pesée
+        if await db.proxy_orders.find_one({"package_id": pid}):
+            return None  # un achat proxy a son propre devis d'expédition
+        # Déjà dans une expédition : on recalcule seulement si le devis est encore modifiable (nouvelle pesée).
+        for l in await db.shipment_packages.find({"package_id": pid}).to_list(20):
+            s = await db.shipments.find_one({"_id": oid(l["shipment_id"])})
+            if s and s.get("status") != "DELIVERED":
+                if await _quote_editable(s):
+                    ship, count = await _reprice_shipment(str(s["_id"]), actor_id, "Nouvelle pesée")
+                    await _send_quote_updated(ship, count)
+                    return str(s["_id"])
+                return None
+        user_id = pkg["user_id"]
+        # Un devis non réglé existe déjà pour ce client (même hub) : le colis le rejoint.
+        for s in await db.shipments.find({"user_id": user_id, "status": "AWAITING_PAYMENT", "auto_quote": True}).sort("created_at", 1).to_list(20):
+            if s.get("proxy_order_id") or s.get("origin_hub_id") != pkg.get("hub_id") or not await _quote_editable(s):
+                continue
+            sid = str(s["_id"])
+            await db.shipment_packages.insert_one({"shipment_id": sid, "package_id": pid})
+            ship, count = await _reprice_shipment(sid, actor_id, "Colis ajouté")
+            await _send_quote_updated(ship, count)
+            await push_to_user(user_id, "Devis mis à jour",
+                               f"Le colis {pkg.get('reference')} a rejoint votre expédition {ship.get('reference')} : {ship.get('cost_eur')} €.",
+                               f"/client/shipments/{sid}")
+            return sid
+        zone = await _default_pickup_zone()
+        if not zone:
+            logger.error("Devis automatique impossible pour %s : aucune zone point relais active", pkg.get("reference"))
+            return None
+        hub = await db.logistic_hubs.find_one({"_id": oid(pkg["hub_id"])}) if pkg.get("hub_id") else None
+        total_bill = to_decimal(pkg["billable_weight_kg"])
+        snap, total_eur, total_xof = await _price_for_weight(
+            total_bill, zone, AUTO_QUOTE_TRANSPORT, hub.get("country_id") if hub else None, include_delivery=False)
+        sid, ref = await _create_auto_shipment(user_id, zone, snap, total_bill, total_eur, total_xof, actor_id,
+                                               origin_hub_id=pkg.get("hub_id"))
+        await db.shipment_packages.insert_one({"shipment_id": sid, "package_id": pid})
+        await push_to_user(user_id, "Devis disponible",
+                           f"Votre colis {pkg.get('reference')} est au hub. Devis d'expédition {ref} : {snap.get('total_eur')} €.",
+                           f"/client/shipments/{sid}")
+        return sid
+    except Exception as e:  # noqa: BLE001 — la réception ne doit jamais échouer à cause du devis
+        logger.error("Devis automatique du colis %s impossible : %s", pid, e)
+        return None
+
+
+async def auto_quote_proxy(pid, actor_id):
+    """Crée le devis d'expédition d'un achat proxy reçu et pesé. Ne lève jamais d'exception."""
+    try:
+        po = await db.proxy_orders.find_one({"_id": oid(pid)})
+        if not po or po.get("status") != "RECEIVED" or po.get("shipment_id") or not po.get("received_weight_kg"):
+            return None
+        zone = await _default_pickup_zone()
+        if not zone:
+            logger.error("Devis automatique impossible pour %s : aucune zone point relais active", po.get("reference"))
+            return None
+        weight = to_decimal(po["received_weight_kg"])
+        snap, total_eur, total_xof = await _price_for_weight(weight, zone, AUTO_QUOTE_TRANSPORT, include_delivery=False)
+        sid, ref = await _create_auto_shipment(po["user_id"], zone, snap, weight, total_eur, total_xof, actor_id,
+                                               proxy_order_id=pid, reason="Devis automatique (achat proxy)")
+        await db.proxy_orders.update_one({"_id": oid(pid)}, {"$set": {"shipment_id": sid, "updated_at": now_utc()}})
+        return sid
+    except Exception as e:  # noqa: BLE001
+        logger.error("Devis automatique de l'achat %s impossible : %s", pid, e)
+        return None
+
+
+@api.put("/me/shipments/{sid}/delivery-mode")
+async def set_delivery_mode(sid: str, body: DeliveryModeIn, user=Depends(get_current_user)):
+    """Le client choisit point relais (gratuit) ou domicile (frais réglés à part) en validant son devis."""
+    ship = await db.shipments.find_one({"_id": oid(sid)})
+    if not ship or ship.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Expédition introuvable")
+    if not await _quote_editable(ship):
+        raise HTTPException(status_code=409, detail="Le mode de livraison ne peut plus être modifié")
+    city = ship.get("destination_city")
+    zone = await db.delivery_zones.find_one({"active": True, "delivery_mode": body.delivery_mode, "city": city})
+    if not zone:
+        raise HTTPException(status_code=409, detail="Ce mode de livraison n'est pas proposé pour cette ville")
+    await db.shipments.update_one({"_id": oid(sid)}, {"$set": {
+        "delivery_mode": body.delivery_mode, "delivery_zone_id": str(zone["_id"]), "updated_at": now_utc()}})
+    await write_audit(user["id"], "SHIPMENT_DELIVERY_MODE", "SHIPMENT", sid,
+                      {"delivery_mode": ship.get("delivery_mode")}, {"delivery_mode": body.delivery_mode})
+    return serialize(await db.shipments.find_one({"_id": oid(sid)}))
 
 
 @api.post("/me/shipments/quote")
@@ -1256,6 +1426,7 @@ async def admin_weigh(pid: str, body: WeighIn, user=Depends(require_roles("ADMIN
     }
     await db.packages.update_one({"_id": oid(pid)}, {"$set": changes})
     await write_audit(user["id"], "PACKAGE_WEIGH", "PACKAGE", pid, before, changes)
+    await auto_quote_package(pid, user["id"])  # devis créé ou recalculé si le colis est stocké
     return serialize(await db.packages.find_one({"_id": oid(pid)}))
 
 
@@ -1273,6 +1444,8 @@ async def admin_add_item(pid: str, body: PackageItemIn, user=Depends(require_rol
 @api.post("/admin/packages/{pid}/transition")
 async def admin_pkg_transition(pid: str, body: TransitionIn, user=Depends(require_roles("ADMIN", "OPERATOR"))):
     await transition_status("PACKAGE", pid, body.to_status, user["id"], body.reason)
+    if body.to_status == "STORED":
+        await auto_quote_package(pid, user["id"])
     return serialize(await db.packages.find_one({"_id": oid(pid)}))
 
 
@@ -1410,7 +1583,9 @@ async def admin_receive(body: ReceiveIn, user=Depends(require_roles("ADMIN", "OP
         await transition_status("PACKAGE", pid, "INSPECTED", user["id"], "Inspection")
         await transition_status("PACKAGE", pid, "STORED", user["id"], "Mise en stock")
     pkg = await db.packages.find_one({"_id": oid(pid)})
-    if pkg.get("user_id"):
+    if pkg.get("user_id") and await auto_quote_package(pid, user["id"]):
+        pass  # le client reçoit directement le devis (e-mail + notification)
+    elif pkg.get("user_id"):
         await push_to_user(pkg["user_id"], "Colis reçu",
                            f"Votre colis {pkg.get('reference')} est arrivé au hub.", "/client/parcels")
     elif pkg.get("status") == "UNIDENTIFIED":
@@ -1708,9 +1883,16 @@ async def admin_proxy_receive(pid: str, body: ProxyReceiveIn, user=Depends(requi
     if body.package_id:
         await db.proxy_orders.update_one({"_id": oid(pid)}, {"$set": {"package_id": body.package_id, "updated_at": now_utc()}})
     await transition_status("PROXY_ORDER", pid, "RECEIVED", user["id"], body.reason or "Reçu au hub")
-    await push_to_user(po.get("user_id"), "Achat reçu au hub",
-                       f"Les articles de votre commande {po.get('reference')} sont arrivés au hub. Vous pouvez valider l'expédition.",
-                       f"/client/proxy/{pid}")
+    sid = await auto_quote_proxy(pid, user["id"])
+    if sid:
+        ship = await db.shipments.find_one({"_id": oid(sid)})
+        await push_to_user(po.get("user_id"), "Devis d'expédition disponible",
+                           f"Vos articles {po.get('reference')} sont au hub. Devis d'expédition {ship.get('reference')} : {ship.get('cost_eur')} €.",
+                           f"/client/shipments/{sid}")
+    else:
+        await push_to_user(po.get("user_id"), "Achat reçu au hub",
+                           f"Les articles de votre commande {po.get('reference')} sont arrivés au hub. Vous pouvez valider l'expédition.",
+                           f"/client/proxy/{pid}")
     return serialize(await db.proxy_orders.find_one({"_id": oid(pid)}))
 
 

@@ -28,7 +28,7 @@ export default function ClientShipments() {
         <Button className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]" data-testid="new-shipment-btn" onClick={() => navigate("/client/shipments/new")}><Plus className="mr-1.5 h-4 w-4" /> Nouvelle expédition</Button>
       } />
       {loading ? <ListSkeleton rows={3} /> : list.length === 0 ? (
-        <EmptyState icon={Ship} testId="client-shipments-empty" title="Aucune expédition" description="Créez une expédition à partir de vos colis stockés." />
+        <EmptyState icon={Ship} testId="client-shipments-empty" title="Aucune expédition" description="Dès qu’un de vos colis arrive à notre hub, son devis d’expédition apparaît ici." />
       ) : (
         <div className="space-y-3" data-testid="shipments-list">
           {list.map((s) => (

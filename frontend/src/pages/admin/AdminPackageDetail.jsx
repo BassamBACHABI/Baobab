@@ -169,7 +169,7 @@ export default function AdminPackageDetail() {
           </div>
           {pkg.status === "STORED" && (
             <p className="rounded-xl bg-secondary/60 p-3 text-sm text-muted-foreground">
-              Le colis est en stock. Le client peut maintenant le sélectionner dans son espace pour demander un devis d’expédition.
+              Le colis est en stock. Dès qu’il est pesé, son devis d’expédition est envoyé automatiquement au client.
             </p>
           )}
           {pkg.status === "EXPECTED" && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Ce colis a été déclaré par le client. À son arrivée, confirmez sa réception et sa pesée ci-dessous.</p>}

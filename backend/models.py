@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Optional, List
+from typing import Literal, Optional, List
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
@@ -231,6 +231,10 @@ class ProxyReceiveIn(BaseModel):
 class ProxyHubIn(BaseModel):
     weight_kg: Decimal
     photo: Optional[str] = None
+
+
+class DeliveryModeIn(BaseModel):
+    delivery_mode: Literal["PICKUP_POINT", "HOME"]
 
 
 class ProxyShipIn(BaseModel):
