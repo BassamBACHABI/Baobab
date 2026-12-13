@@ -61,7 +61,7 @@ qui : valide la transition contre une table blanche, refuse en **409** sinon, é
 Scan de `frontend/src` : **aucune** occurrence de clé/secret. Le front n'utilise que
 `process.env.REACT_APP_BACKEND_URL`. `JWT_SECRET`,
 `PAYMENT_WEBHOOK_SECRET`, `ADMIN_PASSWORD` sont exclusivement dans `backend/.env` (jamais importés
-côté client). La clé e-mail part uniquement dans l'en-tête `X-Email-Key` côté serveur.
+côté client). Aucun fournisseur d'e-mail externe n'est actuellement configuré.
 
 ## 5. Montants, idempotence, cas limites
 - **Décimal exact** : tous les montants sont stockés en `Decimal128` (`to_money`, quantize 0.01),

@@ -25,7 +25,7 @@ COLLECTIONS = {
     "package_items", "package_photos", "packages", "password_reset_tokens",
     "payments", "profiles", "proxy_orders", "push_subscriptions",
     "shipment_packages", "shipments", "status_history", "support_messages",
-    "tariffs", "tracking_events", "user_roles", "user_sessions",
+    "tariffs", "tracking_events", "user_roles",
 }
 
 
