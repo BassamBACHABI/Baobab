@@ -9,7 +9,10 @@ export default function SocialReturn() {
     done.current = true;
     const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get("token");
-    const dest = params.get("dest") || "/client";
+    // Seules les pages internes de l'espace client ou de l'admin sont acceptées :
+    // un lien piégé (#dest=https://faux-site…) ne doit jamais faire sortir de l'app.
+    const requested = params.get("dest") || "";
+    const dest = /^\/(client|admin)(\/[\w\-/]*)?$/.test(requested) ? requested : "/client";
     if (!token) {
       window.location.replace("/login?error=social_login");
       return;
