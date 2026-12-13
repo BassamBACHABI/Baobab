@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, Mail, Lock, User } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth, isStaff } from "@/context/AuthContext";
@@ -22,6 +22,7 @@ const GoogleIcon = (props) => (
 export default function Login() {
   const { user, login, register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [mode, setMode] = useState("login");
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "", password: "" });
@@ -29,6 +30,13 @@ export default function Login() {
   useEffect(() => {
     if (user) navigate(isStaff(user) ? "/admin" : "/client", { replace: true });
   }, [user, navigate]);
+
+  useEffect(() => {
+    const error = searchParams.get("error");
+    if (!error) return;
+    toast.error("La connexion a été interrompue. Réessayez.");
+    navigate("/login", { replace: true });
+  }, [navigate, searchParams]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 

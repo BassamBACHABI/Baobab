@@ -108,6 +108,12 @@ class TestAuth:
         r = requests.get(f"{API}/auth/google/callback", params={"code": "bogus", "state": "unknown"}, timeout=15)
         assert r.status_code == 400
 
+    def test_google_start_never_uses_an_external_auth_gateway(self):
+        r = requests.get(f"{API}/auth/google/start", timeout=15)
+        assert r.status_code in (200, 503), r.text
+        if r.status_code == 200:
+            assert r.json()["authorization_url"].startswith("https://accounts.google.com/")
+
 
 # ---- ISOLATION ----
 class TestIsolation:

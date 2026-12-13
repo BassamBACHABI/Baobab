@@ -173,7 +173,11 @@ async def google_start():
 
 
 @api.get("/auth/google/callback")
-async def google_callback(code: str, state: str):
+async def google_callback(code: str | None = None, state: str | None = None, error: str | None = None):
+    if error:
+        return RedirectResponse(f"{FRONTEND_URL}/login?error=google_cancelled", status_code=303)
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="Réponse Google incomplète")
     tx = await db.apple_states.find_one_and_delete({"state": state, "provider": "google"})
     if not tx:
         raise HTTPException(status_code=400, detail="Paramètre state invalide ou expiré")
@@ -216,7 +220,7 @@ async def google_callback(code: str, state: str):
     dest = "/admin" if ("ADMIN" in roles or "OPERATOR" in roles) else "/client"
     token = create_access_token(uid)
     return RedirectResponse(
-        url=f"{FRONTEND_URL}/auth/social-return?token={token}&dest={dest}", status_code=303
+        url=f"{FRONTEND_URL}/auth/social-return#token={token}&dest={dest}", status_code=303
     )
 
 
@@ -265,7 +269,7 @@ async def reset_password(body: ResetIn):
 # ============ SIGN IN WITH APPLE (web, vérification serveur du jeton) ============
 @api.get("/auth/apple/start")
 async def apple_start():
-    if not APPLE_CLIENT_ID:
+    if not APPLE_CLIENT_ID or not APPLE_REDIRECT_URI:
         raise HTTPException(status_code=503, detail="La connexion Apple n'est pas encore configurée.")
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
@@ -283,6 +287,8 @@ async def apple_start():
 @api.post("/auth/apple/callback")
 async def apple_callback(request: Request):
     form = await request.form()
+    if form.get("error"):
+        return RedirectResponse(f"{FRONTEND_URL}/login?error=apple_cancelled", status_code=303)
     id_token = form.get("id_token")
     state = form.get("state")
     if not id_token or not state:
@@ -328,7 +334,7 @@ async def apple_callback(request: Request):
     roles = [r["role"] async for r in db.user_roles.find({"user_id": uid})]
     dest = "/admin" if ("ADMIN" in roles or "OPERATOR" in roles) else "/client"
     return RedirectResponse(
-        url=f"{FRONTEND_URL}/auth/social-return?token={token}&dest={dest}", status_code=303
+        url=f"{FRONTEND_URL}/auth/social-return#token={token}&dest={dest}", status_code=303
     )
 
 

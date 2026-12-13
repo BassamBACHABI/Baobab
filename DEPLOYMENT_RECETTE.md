@@ -24,10 +24,12 @@ Variables obligatoires dans les environnements Vercel Preview et Production du p
 - `SEED_CLIENT_PASSWORD` : mot de passe des deux clients de démonstration créés par le seed.
 - `CORS_ORIGINS` : origine exacte du frontend Vercel, sans slash final.
 - `FRONTEND_URL` : même URL du frontend, utilisée pour construire les liens e-mail.
+- Connexion Google : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` (callback exact `/api/auth/google/callback`).
+- Connexion Apple : `APPLE_CLIENT_ID`, `APPLE_REDIRECT_URI` (callback HTTPS exact `/api/auth/apple/callback`).
 
 Le backend initialise les index applicatifs et les données de référence au démarrage. Il crée les comptes de démonstration Awa et Koffi avec `SEED_CLIENT_PASSWORD`.
 
-Variables OAuth : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `APPLE_CLIENT_ID`, `APPLE_REDIRECT_URI`. Enregistrer les URI de callback exactes dans les consoles Google et Apple. Les notifications e-mail restent désactivées tant qu'un fournisseur n'a pas été choisi et configuré. Autres variables facultatives : `EMAIL_FROM_NAME`, `EMAIL_FROM_ADDRESS`, `EMAIL_REPLY_TO`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
+Enregistrer les URI de callback exactes dans les consoles Google et Apple. Les notifications e-mail restent désactivées tant qu'un fournisseur n'a pas été choisi et configuré. Autres variables facultatives : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`.
 
 ## 3. Déployer le frontend
 
