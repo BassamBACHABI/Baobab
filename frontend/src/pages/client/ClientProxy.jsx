@@ -139,7 +139,7 @@ export default function ClientProxy() {
       <Card className="rounded-2xl border-border" data-testid="proxy-stores"><CardContent className="space-y-3 p-5">
         <div>
           <h3 className="text-sm font-semibold">Faites votre shopping</h3>
-          <p className="text-xs text-muted-foreground">Ouvrez une boutique, choisissez vos articles, copiez leurs liens puis collez-les dans votre demande. Toute autre boutique européenne est aussi acceptée.</p>
+          <p className="text-xs text-muted-foreground">Ouvrez une boutique, choisissez vos articles, copiez leurs liens puis collez-les dans votre demande.</p>
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {STORES.map((st) => (
@@ -152,6 +152,9 @@ export default function ClientProxy() {
             </a>
           ))}
         </div>
+        <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground" data-testid="proxy-any-store">
+          <span className="font-semibold">Vous n’êtes pas limité à ces boutiques :</span> commandez sur n’importe quel site qui livre en Europe, il suffit de coller le lien de l’article.
+        </p>
       </CardContent></Card>
 
       {creating && (
@@ -165,7 +168,7 @@ export default function ClientProxy() {
             </div>
             {items.map((it, i) => (
               <div key={i} className="rounded-xl border border-border bg-card p-4" data-testid={`proxy-item-${i}`}>
-                <div className="space-y-1"><Label className="text-xs">Lien du produit *</Label><Input data-testid={`item-url-${i}`} inputMode="url" value={it.product_url} onChange={(e) => onUrlChange(i, e.target.value)} className="h-11 rounded-xl" placeholder="Collez le lien (Amazon, Zara, Shein…)" /></div>
+                <div className="space-y-1"><Label className="text-xs">Lien du produit *</Label><Input data-testid={`item-url-${i}`} inputMode="url" value={it.product_url} onChange={(e) => onUrlChange(i, e.target.value)} className="h-11 rounded-xl" placeholder="Collez le lien de l’article (n’importe quel site)" /></div>
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <div className="space-y-1"><Label className="text-xs">Quantité</Label><Input type="number" min="1" inputMode="numeric" data-testid={`item-qty-${i}`} value={it.quantity} onChange={(e) => setItem(i, "quantity", e.target.value)} className="h-10 rounded-xl" /></div>
                   <div className="space-y-1"><Label className="text-xs">Prix indicatif (€)</Label><Input type="number" step="0.01" inputMode="decimal" data-testid={`item-price-${i}`} value={it.unit_price_est} onChange={(e) => setItem(i, "unit_price_est", e.target.value)} className="h-10 rounded-xl" /></div>
