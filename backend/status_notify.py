@@ -24,6 +24,31 @@ def _money(doc, eur_key, xof_key):
     return " · ".join(x for x in (f"{eur} €" if eur is not None else "", f"{xof} FCFA" if xof is not None else "") if x)
 
 
+def _quote_lines(d, updated=False):
+    """Phrases de l'e-mail « Devis disponible » d'une expédition."""
+    R = f"<strong>{escape(str(d.get('reference') or ''))}</strong>"
+    snap = d.get("tariff_snapshot") or {}
+    weight = to_decimal(d.get("total_billable_weight_kg"))
+    first = (f"Votre devis d'expédition {R} a été mis à jour : un nouveau colis l'a rejoint ou a été pesé."
+             if updated else f"Vos colis sont arrivés à notre hub : le devis de votre expédition {R} est prêt.")
+    lines = [first,
+             f"Montant du transport vers le Bénin : <strong>{_money(d, 'cost_eur', 'cost_xof')}</strong>"
+             + (f" ({weight} kg facturables)." if weight else ".")]
+    if snap.get("delivery_included") is False:
+        lines.append("La livraison en point relais est offerte. Vous pouvez aussi choisir la livraison à domicile "
+                     "en validant votre devis : ses frais sont alors à votre charge.")
+    lines.append("Validez votre devis en envoyant votre preuve de paiement : nous préparons ensuite votre envoi.")
+    return lines
+
+
+def render_quote_email(d, prof, updated=False):
+    ref = d.get("reference", "")
+    name = escape(f"{prof.get('first_name', '')} {prof.get('last_name', '')}".strip() or "client")
+    subject = f"Devis mis à jour — expédition {ref}" if updated else f"Devis disponible — expédition {ref}"
+    return render_simple(subject, "Votre devis est prêt", [f"Bonjour {name},", *_quote_lines(d, updated)],
+                         "Valider et payer", f"/client/shipments/{d.get('_id')}")
+
+
 # (entité, statut) -> (objet, titre, phrase(s), essentiel, libellé du bouton, chemin)
 # « essentiel » = envoyé même si le client a désactivé les e-mails non essentiels.
 def _template(entity, status, d):
@@ -40,8 +65,8 @@ def _template(entity, status, d):
             "STORED": ("Colis {ref} prêt à être expédié", "Votre colis est prêt",
                        [f"Votre colis {R} est arrivé à notre hub et il est prêt à être expédié vers le Bénin."
                         + (f" Poids facturable : <strong>{weight} kg</strong>." if weight else ""),
-                        "Demandez son expédition quand vous le souhaitez, seul ou avec vos autres colis."],
-                       False, "Expédier mes colis", "/client/shipments/new"),
+                        "Nous vous envoyons son devis d'expédition dès qu'il est pesé."],
+                       False, "Voir le colis", path),
             "DAMAGED": ("Colis {ref} : problème constaté", "Colis endommagé",
                         [f"Votre colis {R} présente des dommages. Notre équipe vous contacte pour décider de la suite."],
                         True, "Contacter le support", "/client/support"),
@@ -56,10 +81,12 @@ def _template(entity, status, d):
         path = f"/client/shipments/{did}"
         tracking = escape(str(d.get("tracking_number") or ""))
         return {
-            "AWAITING_PAYMENT": ("Expédition {ref} : paiement à effectuer", "Votre envoi attend son paiement",
-                                 [f"Le prix de votre expédition {R} est de <strong>{_money(d, 'cost_eur', 'cost_xof')}</strong>.",
-                                  "Réglez-le pour que nous préparions votre envoi."],
-                                 True, "Payer maintenant", path),
+            "AWAITING_PAYMENT": (("Devis disponible — expédition {ref}", "Votre devis est prêt", _quote_lines(d), True,
+                                  "Valider et payer", path) if d.get("auto_quote") else
+                                 ("Expédition {ref} : paiement à effectuer", "Votre envoi attend son paiement",
+                                  [f"Le prix de votre expédition {R} est de <strong>{_money(d, 'cost_eur', 'cost_xof')}</strong>.",
+                                   "Réglez-le pour que nous préparions votre envoi."],
+                                  True, "Payer maintenant", path)),
             "PAID": ("Paiement confirmé — expédition {ref}", "Paiement confirmé",
                      [f"Nous avons bien reçu votre paiement pour l'expédition {R}. Nous allons la préparer."],
                      True, "Suivre l'expédition", path),
@@ -135,6 +162,11 @@ async def _send(entity, entity_id, status):
         coll = {"PACKAGE": db.packages, "SHIPMENT": db.shipments, "PROXY_ORDER": db.proxy_orders}.get(entity)
         doc = await coll.find_one({"_id": oid(entity_id)}) if coll is not None else None
         if not doc:
+            return
+        # Colis stocké déjà intégré à un devis, achat reçu avec son devis : l'e-mail « Devis disponible » suffit.
+        if entity == "PACKAGE" and status == "STORED" and await db.shipment_packages.find_one({"package_id": str(entity_id)}):
+            return
+        if entity == "PROXY_ORDER" and status == "RECEIVED" and doc.get("shipment_id"):
             return
         tpl = _template(entity, status, doc)
         ref = doc.get("reference", "")

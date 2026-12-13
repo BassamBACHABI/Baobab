@@ -810,16 +810,16 @@ class TestNotifications:
         pid = pr.json()["id"]
         # auto_store already left it at STORED — that's what /me/shipments requires.
 
-        # find a zone
-        zones = requests.get(f"{API}/delivery-zones", headers=_h(awa_token), timeout=15).json()
-        zid = zones[0]["id"]
-        # create shipment via /me/shipments (fires quote_ready, but pref=false → SKIPPED)
-        sr = requests.post(f"{API}/me/shipments", headers=_h(awa_token), json={
-            "package_ids": [pid], "delivery_zone_id": zid,
-            "delivery_mode": "PICKUP_POINT", "transport_mode": "AIR"
-        }, timeout=25)
-        assert sr.status_code == 200, sr.text
-        sid = sr.json()["id"]
+        # La réception a créé (ou complété) le devis automatique contenant ce colis.
+        sid = None
+        for s in requests.get(f"{API}/me/shipments", headers=_h(awa_token), timeout=15).json():
+            if s["status"] != "AWAITING_PAYMENT":
+                continue
+            detail = requests.get(f"{API}/admin/shipments/{s['id']}", headers=_h(admin_token), timeout=15).json()
+            if any(p.get("id") == pid for p in detail.get("packages", [])):
+                sid = s["id"]
+                break
+        assert sid, "devis automatique introuvable pour le colis reçu"
 
         # start payment
         py = requests.post(f"{API}/me/shipments/{sid}/pay", headers=_h(awa_token), timeout=15)

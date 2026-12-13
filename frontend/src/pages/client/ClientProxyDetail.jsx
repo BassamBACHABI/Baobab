@@ -135,8 +135,8 @@ export default function ClientProxyDetail() {
               {shipment && <p className="mt-1 text-sm text-muted-foreground">{shipment.cost_eur} € · {shipment.cost_xof} FCFA</p>}
               {shipment?.status === "AWAITING_PAYMENT" ? (
                 <>
-                  <p className="mt-2 text-xs font-medium text-amber-600">Réglez la facture d'expédition pour lancer l'envoi vers le Bénin.</p>
-                  <Button onClick={() => navigate(`/client/shipments/${order.shipment_id}`)} data-testid="proxy-pay-shipment" className="mt-3 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]"><CreditCard className="mr-1.5 h-4 w-4" /> Payer l'expédition</Button>
+                  <p className="mt-2 text-xs font-medium text-amber-600">Votre devis d'expédition est prêt : validez-le en envoyant votre preuve de paiement.</p>
+                  <Button onClick={() => navigate(`/client/shipments/${order.shipment_id}`)} data-testid="proxy-pay-shipment" className="mt-3 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]"><CreditCard className="mr-1.5 h-4 w-4" /> Valider le devis et payer</Button>
                 </>
               ) : (
                 <Button onClick={() => navigate(`/client/shipments/${order.shipment_id}`)} data-testid="proxy-view-shipment" variant="outline" className="mt-3 w-full rounded-xl"><Ship className="mr-1.5 h-4 w-4" /> Voir l'expédition</Button>

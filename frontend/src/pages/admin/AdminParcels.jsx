@@ -79,7 +79,7 @@ export default function AdminParcels() {
     }
     setSaving(true);
     try {
-      const payload = { auto_store: false };
+      const payload = { auto_store: true };
       if (!unidentified && form.customer_reference) payload.customer_reference = form.customer_reference;
       ["merchant_name", "tracking_in", "storage_location", "content_category", "notes"].forEach((key) => { if (form[key]) payload[key] = form[key]; });
       ["weight_kg", "length_cm", "width_cm", "height_cm", "declared_value"].forEach((key) => { if (form[key]) payload[key] = Number(form[key]); });
@@ -93,7 +93,7 @@ export default function AdminParcels() {
   };
 
   const empty = tab === "expected"
-    ? { title: "Aucun colis attendu", description: "Les colis déclarés par les clients apparaîtront ici. Ouvrez un dossier pour confirmer la réception, peser le colis puis le mettre en stock." }
+    ? { title: "Aucun colis attendu", description: "Les colis déclarés par les clients apparaîtront ici. Ouvrez un dossier pour confirmer la réception et la pesée : le devis part automatiquement au client." }
     : tab === "unident"
       ? { title: "Aucun colis à identifier", description: "Les colis reçus sans référence client apparaîtront ici pour être rattachés." }
       : { title: "Aucun colis", description: "Réceptionnez un colis avec le formulaire ci-dessus." };
@@ -130,7 +130,7 @@ export default function AdminParcels() {
             <div className="space-y-1.5"><Label>Contenu</Label><Input value={form.content_category} onChange={(e) => setForm((f) => ({ ...f, content_category: e.target.value }))} className="h-11 rounded-xl" /></div>
             <div className="space-y-1.5"><Label>Valeur déclarée (€)</Label><Input type="number" min="0" step="0.01" value={form.declared_value} onChange={(e) => setForm((f) => ({ ...f, declared_value: e.target.value }))} className="h-11 rounded-xl" /></div>
           </div>
-          <p className="text-xs text-muted-foreground">Le colis restera au statut « Reçu au hub » jusqu’à son inspection et sa mise en stock.</p>
+          <p className="text-xs text-muted-foreground">Avec une référence client, le colis est mis en stock et le devis d’expédition part automatiquement au client. Sans référence, il passe dans « À identifier ».</p>
           <Button type="submit" disabled={saving || !form.weight_kg} data-testid="receive-submit" className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Enregistrer la réception"}</Button>
         </form>
       </CardContent></Card>

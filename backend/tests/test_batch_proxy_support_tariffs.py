@@ -279,18 +279,18 @@ class TestProxyFullFlow:
         snap = r.json()
         assert "total_eur" in snap and isinstance(snap["total_eur"], str)
 
-    def test_k_client_ship_creates_shipment(self, awa_token, order_id, zone_id):
-        r = requests.post(f"{API}/me/proxy-orders/{order_id}/ship",
-                          json={"delivery_zone_id": zone_id, "delivery_mode": "PICKUP_POINT",
-                                "transport_mode": "AIR"},
-                          headers=_h(awa_token), timeout=15)
+    def test_k_reception_creates_shipment_quote(self, awa_token, order_id, zone_id):
+        # La réception au hub crée directement l'expédition et son devis (plus d'étape client).
+        order = requests.get(f"{API}/me/proxy-orders/{order_id}", headers=_h(awa_token), timeout=15).json()
+        assert order.get("shipment_id"), order
+        r = requests.get(f"{API}/me/shipments/{order['shipment_id']}", headers=_h(awa_token), timeout=15)
         assert r.status_code == 200, r.text
         ship = r.json()
         assert ship["proxy_order_id"] == order_id
         assert ship["status"] == "AWAITING_PAYMENT"
         sid = ship["id"]
 
-        # Second ship should be rejected
+        # Une expédition manuelle supplémentaire est refusée
         r = requests.post(f"{API}/me/proxy-orders/{order_id}/ship",
                           json={"delivery_zone_id": zone_id, "delivery_mode": "PICKUP_POINT",
                                 "transport_mode": "AIR"},

@@ -76,11 +76,11 @@ export default function AdminPackageDetail() {
     }
     setBusy(true);
     try {
-      const payload = { expected_package_id: id, weight_kg: Number(receiveForm.weight_kg), auto_store: false };
+      const payload = { expected_package_id: id, weight_kg: Number(receiveForm.weight_kg), auto_store: true };
       ["length_cm", "width_cm", "height_cm"].forEach((key) => { if (receiveForm[key]) payload[key] = Number(receiveForm[key]); });
       ["storage_location", "merchant_name", "tracking_in", "content_category"].forEach((key) => { if (receiveForm[key]) payload[key] = receiveForm[key]; });
       await api.post("/admin/packages/receive", payload);
-      toast.success("Réception enregistrée. Le colis attend son inspection.");
+      toast.success("Colis réceptionné et mis en stock. Le devis d’expédition a été envoyé au client.");
       await load();
     } catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); }
     finally { setBusy(false); }
@@ -91,7 +91,7 @@ export default function AdminPackageDetail() {
     setBusy(true);
     try {
       await api.post(`/admin/packages/${id}/attach`, { customer_reference: customerReference.trim().toUpperCase() });
-      toast.success("Colis rattaché au client.");
+      toast.success("Colis rattaché, mis en stock et devis envoyé au client.");
       await load();
     } catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); }
     finally { setBusy(false); }
@@ -169,10 +169,12 @@ export default function AdminPackageDetail() {
           </div>
           {pkg.status === "STORED" && (
             <p className="rounded-xl bg-secondary/60 p-3 text-sm text-muted-foreground">
-              Le colis est en stock. Le client peut maintenant le sélectionner dans son espace pour demander un devis d’expédition.
+              {pkg.billable_weight_kg
+                ? "Le colis est en stock. Son devis d’expédition a été envoyé automatiquement au client."
+                : "Le colis est en stock. Dès qu’il est pesé, son devis d’expédition est envoyé automatiquement au client."}
             </p>
           )}
-          {pkg.status === "EXPECTED" && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Ce colis a été déclaré par le client. À son arrivée, confirmez sa réception et sa pesée ci-dessous.</p>}
+          {pkg.status === "EXPECTED" && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Ce colis a été déclaré par le client. À son arrivée, confirmez sa réception et sa pesée ci-dessous : il sera mis en stock et le devis d’expédition partira automatiquement au client.</p>}
           {pkg.status === "UNIDENTIFIED" && (
             <form onSubmit={attach} className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row">
               <Input required value={customerReference} onChange={(e) => setCustomerReference(e.target.value.toUpperCase())} placeholder="Référence client (ERM-XXXXXX)" className="h-10 rounded-xl" />

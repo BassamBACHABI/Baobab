@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { ListSkeleton } from "@/components/common/ListSkeleton";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 
 export default function ClientShipments() {
   const navigate = useNavigate();
@@ -24,11 +23,9 @@ export default function ClientShipments() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Mes expéditions" subtitle="Vos expéditions par avion vers le Bénin (2–3 jours)." action={
-        <Button className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]" data-testid="new-shipment-btn" onClick={() => navigate("/client/shipments/new")}><Plus className="mr-1.5 h-4 w-4" /> Nouvelle expédition</Button>
-      } />
+      <PageHeader title="Mes expéditions" subtitle="Le devis d’expédition est créé automatiquement dès que vos colis arrivent à notre hub." />
       {loading ? <ListSkeleton rows={3} /> : list.length === 0 ? (
-        <EmptyState icon={Ship} testId="client-shipments-empty" title="Aucune expédition" description="Créez une expédition à partir de vos colis stockés." />
+        <EmptyState icon={Ship} testId="client-shipments-empty" title="Aucune expédition" description="Dès qu’un de vos colis arrive à notre hub, son devis d’expédition apparaît ici." />
       ) : (
         <div className="space-y-3" data-testid="shipments-list">
           {list.map((s) => (
@@ -39,6 +36,10 @@ export default function ClientShipments() {
           ))}
         </div>
       )}
+      <p className="text-center text-xs text-muted-foreground">
+        Besoin de regrouper vos colis autrement ?{" "}
+        <button type="button" data-testid="new-shipment-btn" onClick={() => navigate("/client/shipments/new")} className="inline-flex items-center gap-1 font-medium text-accent hover:underline"><Plus className="h-3 w-3" /> Créer une expédition manuellement</button>
+      </p>
     </div>
   );
 }
