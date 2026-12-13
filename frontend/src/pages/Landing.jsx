@@ -85,7 +85,7 @@ const FAQ = [
   { q: "Comment le coût d'expédition est-il calculé ?", a: "Nous appliquons le poids facturable, c'est-à-dire le plus élevé entre le poids réel et le poids volumétrique (L×l×H ÷ diviseur). Le devis s'affiche en euros et en francs CFA avant tout paiement, et reste figé une fois validé." },
   { q: "Quels sont les délais de livraison ?", a: "L'acheminement se fait principalement par avion : comptez 2 à 3 jours après l'envoi depuis notre hub, puis la livraison au point relais ou à domicile au Bénin." },
   { q: "Comment se passe le paiement ?", a: "Réglez par Wero, PayPal ou virement IBAN, puis transmettez votre justificatif depuis votre espace client. L’équipe vérifie le paiement avant de confirmer l’expédition." },
-  { q: "Quels formats sont acceptés pour le justificatif ?", a: "Vous pouvez transmettre une image JPG, PNG ou WebP, ou un PDF de 8 Mo maximum depuis votre espace client." },
+  { q: "Quels formats sont acceptés pour le justificatif ?", a: "Vous pouvez transmettre une image JPG, PNG ou WebP, ou un PDF de 4 Mo maximum depuis votre espace client. Les photos sont réduites automatiquement." },
   { q: "Puis-je regrouper plusieurs colis ?", a: "Oui. Les colis reçus à votre adresse peuvent être rassemblés dans une même demande d’expédition. Le devis est calculé sur leur poids facturable total." },
   { q: "Mes colis et mes données sont-ils protégés ?", a: "Oui. Chaque client ne voit que ses propres colis et expéditions. Les photos et informations sont privées, et l'accès est strictement contrôlé côté serveur." },
 ];
@@ -615,7 +615,7 @@ export default function Landing() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><FileCheck2 className="h-5 w-5" /></span>
                   <div>
                     <h3 className="text-sm font-bold text-foreground">Image ou PDF</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Formats acceptés : JPG, PNG, WebP ou PDF, jusqu’à 8 Mo.</p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Formats acceptés : JPG, PNG, WebP ou PDF (4 Mo maximum pour un PDF).</p>
                   </div>
                 </div>
                 <div className="flex gap-4 rounded-2xl border border-border bg-card p-4">

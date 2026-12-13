@@ -818,7 +818,9 @@ def _payment_public(payment):
     return payment
 
 
-PAYMENT_PROOF_LIMIT = 8 * 1024 * 1024
+# Vercel refuse les requêtes > 4,5 Mo ; le navigateur réduit les photos avant l'envoi.
+UPLOAD_LIMIT = 4 * 1024 * 1024
+PAYMENT_PROOF_LIMIT = UPLOAD_LIMIT
 PAYMENT_PROOF_TYPES = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
 
 
@@ -846,7 +848,7 @@ async def submit_payment_proof(pid: str, method: str = Form(...), file: UploadFi
         raise HTTPException(status_code=415, detail="Formats acceptés : JPG, PNG, WebP ou PDF")
     data = await file.read(PAYMENT_PROOF_LIMIT + 1)
     if len(data) > PAYMENT_PROOF_LIMIT:
-        raise HTTPException(status_code=413, detail="Le justificatif dépasse 8 Mo")
+        raise HTTPException(status_code=413, detail="Le justificatif dépasse 4 Mo")
     if not _valid_payment_proof(data, content_type):
         raise HTTPException(status_code=415, detail="Le fichier ne correspond pas au format annoncé")
     result = await db.payments.update_one(
@@ -1432,9 +1434,9 @@ async def admin_attach(pid: str, body: AttachIn, user=Depends(require_roles("ADM
 async def admin_upload_photo(pid: str, file: UploadFile = File(...), user=Depends(require_roles("ADMIN", "OPERATOR"))):
     if not await db.packages.find_one({"_id": oid(pid)}):
         raise HTTPException(status_code=404, detail="Colis introuvable")
-    data = await file.read()
-    if len(data) > 5 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Photo trop lourde (max 5 Mo)")
+    data = await file.read(UPLOAD_LIMIT + 1)
+    if len(data) > UPLOAD_LIMIT:
+        raise HTTPException(status_code=413, detail="Photo trop lourde (max 4 Mo)")
     await db.package_photos.insert_one({
         "package_id": pid, "data": base64.b64encode(data).decode(),
         "content_type": file.content_type or "image/jpeg",
@@ -1841,7 +1843,9 @@ app.include_router(api)
 
 
 class StatusNotifyMiddleware:
-    """Envoie les e-mails de changement de statut une fois la réponse partie (un e-mail par élément)."""
+    """Envoie les e-mails de changement de statut (un par élément) juste avant le dernier
+    morceau de la réponse : en serverless (Vercel), la fonction peut être arrêtée dès la
+    réponse terminée, un envoi fait après serait perdu."""
     def __init__(self, app):
         self.app = app
 
@@ -1849,10 +1853,23 @@ class StatusNotifyMiddleware:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         token = start_request()
+        flushed = False
+
+        async def flush_once():
+            nonlocal flushed
+            if not flushed:
+                flushed = True
+                await flush_transitions(token)
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                await flush_once()
+            await send(message)
+
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, send_wrapper)
         finally:
-            await flush_transitions(token)
+            await flush_once()
 
 
 app.add_middleware(StatusNotifyMiddleware)

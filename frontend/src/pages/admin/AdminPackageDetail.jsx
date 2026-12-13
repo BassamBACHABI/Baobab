@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Camera, Loader2, PackageCheck, Scale, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
+import { prepareUpload } from "@/lib/upload";
 import { PageHeader } from "@/components/common/PageHeader";
 import { StatusBadge, STATUS_LABELS } from "@/components/common/StatusBadge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -110,10 +111,12 @@ export default function AdminPackageDetail() {
   const uploadPhoto = async (event) => {
     event.preventDefault();
     if (!photo) return;
-    const body = new FormData();
-    body.append("file", photo);
     setBusy(true);
     try {
+      const { file, error } = await prepareUpload(photo);
+      if (error) { toast.error(error); return; }
+      const body = new FormData();
+      body.append("file", file);
       await api.post(`/admin/packages/${id}/photos`, body);
       setPhoto(null);
       event.target.reset();

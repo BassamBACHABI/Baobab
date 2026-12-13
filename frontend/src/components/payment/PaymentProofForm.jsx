@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Copy, Upload, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
+import { prepareUpload, UPLOAD_LIMIT_LABEL } from "@/lib/upload";
 import { Button } from "@/components/ui/button";
 
 const METHOD_LABELS = { WERO: "Wero", PAYPAL: "PayPal", IBAN: "Virement IBAN" };
@@ -67,9 +68,11 @@ export function PaymentProofForm({ payment, amountEur, reference, onSubmitted, t
 
   const submit = async () => {
     if (!proof) { toast.error("Choisissez un justificatif de paiement."); return; }
-    const form = new FormData(); form.append("method", method); form.append("file", proof);
     setBusy(true);
     try {
+      const { file, error } = await prepareUpload(proof);
+      if (error) { toast.error(error); return; }
+      const form = new FormData(); form.append("method", method); form.append("file", file);
       const { data } = await api.post(`/me/payments/${payment.id}/proof`, form);
       setProof(null); toast.success("Justificatif transmis pour vérification.");
       await onSubmitted?.(data);
@@ -122,7 +125,7 @@ export function PaymentProofForm({ payment, amountEur, reference, onSubmitted, t
       <div className="space-y-2 border-t border-border pt-4">
         <p className="text-sm font-medium text-foreground">Après le paiement, envoyez votre justificatif</p>
         <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setProof(e.target.files?.[0] || null)} className="block w-full text-sm" />
-        <p className="text-xs text-muted-foreground">Capture d'écran ou PDF · JPG, PNG, WebP ou PDF · 8 Mo maximum</p>
+        <p className="text-xs text-muted-foreground">Capture d'écran ou PDF · photos réduites automatiquement · PDF : {UPLOAD_LIMIT_LABEL} maximum</p>
         <Button onClick={submit} disabled={busy || !proof || !method} className="w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Upload className="mr-2 h-4 w-4" />Envoyer le justificatif</>}
         </Button>

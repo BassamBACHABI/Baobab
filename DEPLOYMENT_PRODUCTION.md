@@ -1,18 +1,18 @@
-# Mise en production — erumi.fr (Cloudflare Pages + Render + Supabase)
+# Mise en production — erumi.fr (Vercel + Supabase, plans gratuits)
 
 | Élément | Hébergeur | Adresse |
 |---|---|---|
-| Site (React) | Cloudflare Pages, gratuit | `https://erumi.fr` et `https://www.erumi.fr` |
-| API (FastAPI) | Render, serveur continu | `https://api.erumi.fr` |
+| Site (React) | Vercel, projet `erumi-web` | `https://erumi.fr` et `https://www.erumi.fr` |
+| API (FastAPI) | Vercel, projet `erumi-api` | `https://api.erumi.fr` |
 | Base de données | Supabase, projet **dédié à la production** | — |
 | E-mails | Brevo | `notifications@erumi.fr` |
-| Domaine | acheté chez IONOS, DNS gérés par Cloudflare | — |
+| Domaine | IONOS (les DNS restent chez IONOS) | — |
 
-Ordre conseillé : 1 → 7. Comptez 1 à 2 heures, plus l'attente de propagation DNS.
+> **Choix assumé** : le plan gratuit de Vercel (Hobby) est réservé à un usage non commercial. Vercel peut suspendre un projet qui ne respecte pas ces conditions. En cas de suspension, basculer vers Cloudflare Pages (site) et Render (API), ou passer Vercel en Pro.
 
 ## 0. Pré-requis
 
-Fusionner la pull request `ux/gains-rapides` dans `main` : Render et Cloudflare déploient la branche `main`. Si les projets Vercel de recette sont reliés au même dépôt, ils redéploieront aussi `main` : supprimez-les ou déconnectez-les s'ils ne servent plus.
+Fusionner la pull request `ux/gains-rapides` dans `main` : Vercel déploie la branche `main` en Production.
 
 ## 1. Base Supabase de production
 
@@ -20,56 +20,64 @@ Fusionner la pull request `ux/gains-rapides` dans `main` : Render et Cloudflare 
 2. **SQL Editor** : exécuter `supabase/migrations/20261206000000_postgres_jsonb_store.sql`.
 3. **Connect > Transaction pooler** : copier l'URI, y remplacer le mot de passe. C'est `SUPABASE_DB_URL`.
 
-## 2. API sur Render
+Limites du plan gratuit : 500 Mo, **pas de sauvegardes automatiques** (voir étape 7), projet mis en pause après une semaine sans aucune activité.
 
-1. Render > **New > Blueprint** > choisir le dépôt GitHub. Render lit `render.yaml` et crée le service `erumi-api` (Francfort, plan Starter).
-2. Render demande les secrets marqués `sync: false` :
-   - `SUPABASE_DB_URL` : l'URI de l'étape 1 ;
-   - `ADMIN_EMAIL`, `ADMIN_PASSWORD` : premier compte administrateur, créé au démarrage s'il n'existe pas (mot de passe long et unique) ;
-   - `ADMIN_CONFIRMATION_EMAIL` : adresse qui reçoit les liens de confirmation (paiements, équipe) ;
-   - `EMAIL_REPLY_TO` : adresse de support qui reçoit les réponses des clients ;
-   - `BREVO_API_KEY` : **nouvelle** clé Brevo dédiée à la production ;
-   - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` : connexion Google (laisser vide pour la désactiver) ;
-   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` : notifications push (facultatif).
-   `JWT_SECRET` est généré automatiquement par Render. **Ne pas** définir `SEED_CLIENT_PASSWORD` : il créerait les comptes de démonstration.
-3. Attendre le premier déploiement, puis ouvrir `https://erumi-api.onrender.com/api/` : réponse attendue `{"service":"ẸrùMi API","status":"ok"}`.
-4. **Settings > Custom Domains** : ajouter `api.erumi.fr`. Render indique la cible CNAME (`erumi-api.onrender.com`).
+## 2. API sur Vercel
 
-Le plan gratuit de Render existe mais met l'API en veille après 15 minutes d'inactivité (premier chargement d'environ une minute) : à éviter pour de vrais clients.
+Vercel > **Add New > Project** > le dépôt GitHub > **Root Directory : `backend`**. Vercel détecte FastAPI dans `server.py` (Python fixé par `backend/.python-version`).
 
-## 3. Site sur Cloudflare Pages
+Variables (environnement **Production**) :
 
-1. Créer un compte Cloudflare (gratuit). **Workers & Pages > Create > Pages > Connect to Git** > choisir le dépôt.
-2. Réglages de build :
-   - Production branch : `main`
-   - Root directory : `frontend`
-   - Framework preset : Create React App (ou aucun)
-   - Build command : `npm run build`
-   - Build output directory : `build`
-3. Variables d'environnement (Production) :
-   - `REACT_APP_BACKEND_URL` = `https://api.erumi.fr`
-   - `REACT_APP_SITE_URL` = `https://erumi.fr`
+| Variable | Valeur |
+|---|---|
+| `SUPABASE_DB_URL` | URI de l'étape 1 |
+| `SUPABASE_POOL_SIZE` | `1` |
+| `JWT_SECRET` | longue valeur aléatoire : `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `FRONTEND_URL` | `https://erumi.fr` |
+| `CORS_ORIGINS` | `https://erumi.fr,https://www.erumi.fr` |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | premier administrateur, créé au démarrage s'il n'existe pas |
+| `ADMIN_CONFIRMATION_EMAIL` | reçoit les liens de confirmation (paiements, équipe) |
+| `BREVO_API_KEY` | **nouvelle** clé Brevo dédiée à la production |
+| `EMAIL_FROM_ADDRESS` | `notifications@erumi.fr` |
+| `EMAIL_FROM_NAME` | `ẸrùMi` |
+| `EMAIL_REPLY_TO` | votre adresse de support (Gmail possible) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | connexion Google (vide = désactivée) |
+| `GOOGLE_REDIRECT_URI` | `https://api.erumi.fr/api/auth/google/callback` |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | notifications push (facultatif), `mailto:` + votre adresse |
 
-   Elles sont intégrées au moment du build : relancer un déploiement après toute modification.
-4. La version de Node est lue dans `frontend/.node-version`, les en-têtes de sécurité et de cache dans `frontend/public/_headers`. Les routes de l'application (`/client/...`) fonctionnent sans réglage : en l'absence de `404.html`, Cloudflare Pages renvoie `index.html`.
+**Ne pas** définir `SEED_CLIENT_PASSWORD` : il créerait les comptes de démonstration Awa et Koffi.
 
-## 4. Domaine : confier les DNS à Cloudflare
+Puis **Settings > Domains** : ajouter `api.erumi.fr`.
 
-Cloudflare Pages n'accepte le domaine principal (`erumi.fr`, sans `www`) que si ses DNS sont gérés par Cloudflare.
+## 3. Site sur Vercel
 
-1. Cloudflare > **Add a domain** > `erumi.fr` > plan **Free**. Cloudflare importe les enregistrements existants et affiche **deux serveurs de noms** (`xxx.ns.cloudflare.com`).
-2. IONOS > **Domaines & SSL > erumi.fr > Serveurs de noms** > « Utiliser des serveurs de noms personnalisés » > saisir les deux serveurs Cloudflare. La bascule prend de quelques minutes à 24 h ; Cloudflare envoie un e-mail quand le domaine est actif.
-3. Dans Cloudflare > **DNS**, supprimer les enregistrements A / AAAA / CNAME importés d'IONOS sur `@` et `www` (page de parking).
-4. Pages > projet > **Custom domains** : ajouter `erumi.fr` puis `www.erumi.fr`. Cloudflare crée les enregistrements et les certificats.
-5. DNS : ajouter `api` → **CNAME** → `erumi-api.onrender.com`, en **DNS only** (nuage gris) pour que Render puisse délivrer son certificat. Revenir dans Render et cliquer sur **Verify**.
-6. Facultatif : rediriger `www.erumi.fr` vers `erumi.fr` (**Rules > Redirect Rules**).
+Second projet, même dépôt, **Root Directory : `frontend`**, preset Create React App (build `npm run build`, sortie `build`).
 
-## 5. E-mails (Brevo)
+Variables (Production) :
+- `REACT_APP_BACKEND_URL` = `https://api.erumi.fr`
+- `REACT_APP_SITE_URL` = `https://erumi.fr`
+
+Elles sont intégrées au build : redéployer après toute modification. `frontend/vercel.json` gère les routes de l'application, les en-têtes de sécurité et le cache.
+
+**Settings > Domains** : ajouter `erumi.fr` et `www.erumi.fr` (Vercel propose de rediriger l'un vers l'autre).
+
+## 4. DNS chez IONOS
+
+IONOS > **Domaines & SSL > erumi.fr > DNS**. Recopier les valeurs exactes affichées par Vercel dans chaque projet (**Settings > Domains**) ; en général :
+
+| Nom | Type | Valeur |
+|---|---|---|
+| `@` | A | `76.76.21.21` |
+| `www` | CNAME | `cname.vercel-dns.com` |
+| `api` | CNAME | `cname.vercel-dns.com` |
+
+**Supprimer d'abord** les enregistrements A / AAAA / CNAME créés par IONOS sur `@` et `www` (page de parking), sinon Vercel ne valide pas le domaine. Garder les enregistrements MX si vous utilisez une boîte mail IONOS. Vercel délivre les certificats HTTPS une fois les DNS propagés (quelques minutes à quelques heures).
+
+## 5. E-mails (Brevo, gratuit jusqu'à 300 par jour)
 
 1. Brevo > **Expéditeurs, domaines et IP > Domaines** > ajouter `erumi.fr`.
-2. Recopier les enregistrements affichés (code Brevo, DKIM, DMARC) dans **Cloudflare > DNS** (et non plus chez IONOS), en **DNS only**. Cliquer sur **Authentifier**.
+2. Recopier dans le DNS IONOS les enregistrements affichés (code Brevo, DKIM, DMARC), puis **Authentifier**.
 3. Créer l'expéditeur `notifications@erumi.fr`.
-4. Pour **recevoir** des e-mails sur `contact@erumi.fr` sans payer de boîte : **Cloudflare > Email > Email Routing** permet de les transférer gratuitement vers votre Gmail.
 
 ## 6. Connexion Google
 
@@ -77,13 +85,20 @@ Google Cloud Console > **APIs & Services > Credentials** > client OAuth :
 - Origine JavaScript autorisée : `https://erumi.fr`
 - URI de redirection autorisée : `https://api.erumi.fr/api/auth/google/callback`
 
-## 7. Vérifications et premiers réglages
+## 7. Vérifications, réglages et sauvegardes
 
-1. `https://api.erumi.fr/api/` répond `ok` ; `https://erumi.fr` affiche le site avec le cadenas HTTPS.
-2. Créer un compte client, se connecter (e-mail et Google), vérifier la réception de l'e-mail de bienvenue ou de statut.
-3. Se connecter avec le compte administrateur, puis dans **Paramètres** :
-   - **Paiements** : saisir Wero, PayPal, IBAN et valider le lien reçu sur `ADMIN_CONFIRMATION_EMAIL` ;
-   - numéro **WhatsApp** du support ;
-   - tarifs, zones et adresse du hub.
-4. Partager `https://erumi.fr` sur WhatsApp : l'aperçu doit afficher le logo et le titre ẸrùMi.
-5. Supabase : activer les sauvegardes adaptées à votre plan.
+1. `https://api.erumi.fr/api/` répond `{"service":"ẸrùMi API","status":"ok"}` ; `https://erumi.fr` s'ouvre en HTTPS.
+2. Créer un compte client, se connecter (e-mail et Google), envoyer un justificatif (photo de téléphone), vérifier les e-mails reçus.
+3. Avec le compte administrateur, dans **Paramètres** : coordonnées de paiement (puis valider le lien reçu), numéro WhatsApp, tarifs, zones, adresse du hub.
+4. Partager `https://erumi.fr` sur WhatsApp : l'aperçu doit montrer le logo et le titre ẸrùMi.
+5. **Sauvegarde hebdomadaire** (le plan gratuit n'en fait pas) : depuis un ordinateur avec PostgreSQL installé (`brew install libpq`) :
+   ```
+   pg_dump "<URI Supabase, port 5432 : Session pooler>" --no-owner -Fc -f erumi-$(date +%F).dump
+   ```
+   Conserver les fichiers hors de l'ordinateur (disque externe, Drive). Ils contiennent les données des clients.
+
+## Limites propres à Vercel (déjà prises en compte dans le code)
+
+- **Requêtes de 4,5 Mo maximum** : les photos sont réduites dans le navigateur avant l'envoi, les PDF sont limités à 4 Mo.
+- **Fonction arrêtée après la réponse** : les e-mails de statut partent avant la fin de la réponse.
+- **Démarrage à froid** : la première requête après une période calme peut prendre quelques secondes.

@@ -1,6 +1,6 @@
 # Déploiement de recette (Vercel + Supabase Postgres)
 
-> Production : voir `DEPLOYMENT_PRODUCTION.md` (Cloudflare Pages + Render).
+> Production sur erumi.fr : voir `DEPLOYMENT_PRODUCTION.md`.
 
 ## 1. Créer et préparer Supabase
 
@@ -57,7 +57,7 @@ Ne pas utiliser cette recette pour des données réelles. Vérifier les conditio
 
 Envoyer depuis une adresse Gmail fait souvent arriver les e-mails en spam : Gmail ne peut pas certifier qu'ils viennent bien de vous. Avec votre propre domaine :
 
-1. Le domaine de production est `erumi.fr` (IONOS, DNS gérés par Cloudflare) : voir `DEPLOYMENT_PRODUCTION.md`. Pour la recette, ce guide reste valable avec un sous-domaine.
+1. Le domaine de production est `erumi.fr` (IONOS) : voir `DEPLOYMENT_PRODUCTION.md`. Pour la recette, ce guide reste valable avec un sous-domaine.
 2. Dans Brevo : **Expéditeurs, domaines et IP > Domaines > Ajouter un domaine**. Brevo affiche 3 ou 4 enregistrements DNS (code Brevo, DKIM, DMARC).
 3. Copiez ces enregistrements dans la zone DNS de votre registrar, puis cliquez sur **Authentifier** dans Brevo. La propagation peut prendre jusqu'à 24 h.
 4. Créez l'expéditeur `notifications@votre-domaine` dans **Expéditeurs**.
