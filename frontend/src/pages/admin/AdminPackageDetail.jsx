@@ -172,7 +172,7 @@ export default function AdminPackageDetail() {
           {pkg.status === "EXPECTED" && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Ce colis a été déclaré par le client. À son arrivée, confirmez sa réception et sa pesée ci-dessous.</p>}
           {pkg.status === "UNIDENTIFIED" && (
             <form onSubmit={attach} className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row">
-              <Input required value={customerReference} onChange={(e) => setCustomerReference(e.target.value.toUpperCase())} placeholder="Référence client (CLB-XXXXXX)" className="h-10 rounded-xl" />
+              <Input required value={customerReference} onChange={(e) => setCustomerReference(e.target.value.toUpperCase())} placeholder="Référence client (ERM-XXXXXX)" className="h-10 rounded-xl" />
               <Button disabled={busy} type="submit" className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Rattacher au client</Button>
             </form>
           )}

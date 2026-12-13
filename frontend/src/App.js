@@ -13,6 +13,7 @@ import Landing from "@/pages/Landing";
 import Login from "@/pages/Login";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
+import PaymentConfigConfirm from "@/pages/PaymentConfigConfirm";
 import SocialReturn from "@/pages/SocialReturn";
 import NotFound from "@/pages/NotFound";
 import ClientHome from "@/pages/client/ClientHome";
@@ -43,6 +44,8 @@ function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/payment-config/confirm" element={<PaymentConfigConfirm kind="payment" />} />
+      <Route path="/admin-access/confirm" element={<PaymentConfigConfirm kind="role" />} />
       <Route path="/auth/social-return" element={<SocialReturn />} />
 
       <Route element={<ProtectedRoute />}>

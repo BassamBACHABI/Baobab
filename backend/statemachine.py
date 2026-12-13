@@ -138,4 +138,6 @@ async def transition_status(entity_type, entity_id, to_status, actor_id, reason=
             actor_id, f"{entity_type}_STATUS_CHANGE", entity_type, entity_id,
             {"status": frm}, {"status": to_status},
         )
+    from status_notify import record_transition  # import tardif : évite une dépendance circulaire
+    await record_transition(entity_type, entity_id, to_status)
     return frm, to_status

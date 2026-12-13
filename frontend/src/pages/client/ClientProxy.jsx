@@ -12,7 +12,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const emptyItem = { product_url: "", name: "", variant: "", quantity: 1, unit_price_est: "", store: "", notes: "" };
+const emptyItem = { product_url: "", name: "", variant: "", quantity: 1, unit_price_est: "", notes: "" };
+
+// Le lien suffit : boutique et nom de l'article s'en déduisent quand le client ne les précise pas.
+function parseProductUrl(raw) {
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`);
+    if (!url.hostname.includes(".")) return null;
+    const store = url.hostname.replace(/^www\./, "");
+    const slug = url.pathname.split("/").filter(Boolean)
+      .map((seg) => decodeURIComponent(seg).replace(/\.[a-z0-9]{2,5}$/i, ""))
+      .filter((seg) => /[a-z]/i.test(seg) && seg.length > 3)
+      .sort((a, b) => b.length - a.length)[0];
+    const name = slug ? slug.replace(/[-_+]+/g, " ").trim().slice(0, 120) : `Article ${store}`;
+    return { url: url.toString(), store, name };
+  } catch { return null; }
+}
 
 export default function ClientProxy() {
   const navigate = useNavigate();
@@ -34,14 +49,20 @@ export default function ClientProxy() {
   const removeItem = (i) => setItems((arr) => arr.filter((_, idx) => idx !== i));
 
   const submit = async () => {
-    const clean = items.filter((it) => it.name.trim());
-    if (!clean.length) { toast.error("Renseignez au moins un article (nom)."); return; }
+    const filled = items.filter((it) => it.product_url.trim() || it.name.trim());
+    if (!filled.length) { toast.error("Collez le lien d'au moins un produit."); return; }
+    const clean = [];
+    for (const it of filled) {
+      const parsed = parseProductUrl(it.product_url);
+      if (!parsed) { toast.error("Un des liens produit n'est pas valide."); return; }
+      clean.push({ ...it, product_url: parsed.url, name: it.name.trim() || parsed.name, store: parsed.store });
+    }
     setBusy(true);
     try {
       await api.post("/me/proxy-orders", {
         notes,
         items: clean.map((it) => ({
-          product_url: it.product_url || null, name: it.name, variant: it.variant || null,
+          product_url: it.product_url, name: it.name, variant: it.variant || null,
           quantity: Number(it.quantity) || 1, unit_price_est: Number(it.unit_price_est) || 0,
           store: it.store || null, notes: it.notes || null,
         })),
@@ -56,7 +77,7 @@ export default function ClientProxy() {
     <div className="space-y-6">
       <PageHeader
         title="Achats pour moi"
-        subtitle="Demandez à Baobab d'acheter vos articles en Europe et de vous les livrer au Bénin."
+        subtitle="Demandez à ẸrùMi d'acheter vos articles en Europe et de vous les livrer au Bénin."
         action={
           <Button className="rounded-xl bg-accent text-white hover:bg-[#D45A2C]" data-testid="new-proxy-btn" onClick={() => setCreating((v) => !v)}>
             <Plus className="mr-1.5 h-4 w-4" /> Nouvelle demande
@@ -70,20 +91,19 @@ export default function ClientProxy() {
             <h3 className="text-sm font-semibold">Articles à acheter</h3>
             {items.map((it, i) => (
               <div key={i} className="rounded-xl border border-border bg-card p-4" data-testid={`proxy-item-${i}`}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1"><Label className="text-xs">Nom de l'article *</Label><Input data-testid={`item-name-${i}`} value={it.name} onChange={(e) => setItem(i, "name", e.target.value)} className="h-10 rounded-xl" /></div>
-                  <div className="space-y-1"><Label className="text-xs">Lien produit</Label><Input value={it.product_url} onChange={(e) => setItem(i, "product_url", e.target.value)} className="h-10 rounded-xl" placeholder="https://…" /></div>
-                  <div className="space-y-1"><Label className="text-xs">Variante (taille/couleur)</Label><Input value={it.variant} onChange={(e) => setItem(i, "variant", e.target.value)} className="h-10 rounded-xl" /></div>
-                  <div className="space-y-1"><Label className="text-xs">Boutique</Label><Input value={it.store} onChange={(e) => setItem(i, "store", e.target.value)} className="h-10 rounded-xl" /></div>
-                  <div className="space-y-1"><Label className="text-xs">Quantité</Label><Input type="number" min="1" data-testid={`item-qty-${i}`} value={it.quantity} onChange={(e) => setItem(i, "quantity", e.target.value)} className="h-10 rounded-xl" /></div>
-                  <div className="space-y-1"><Label className="text-xs">Prix unitaire estimé (€)</Label><Input type="number" step="0.01" data-testid={`item-price-${i}`} value={it.unit_price_est} onChange={(e) => setItem(i, "unit_price_est", e.target.value)} className="h-10 rounded-xl" /></div>
+                <div className="space-y-1"><Label className="text-xs">Lien du produit *</Label><Input data-testid={`item-url-${i}`} type="url" inputMode="url" value={it.product_url} onChange={(e) => setItem(i, "product_url", e.target.value)} className="h-11 rounded-xl" placeholder="Collez le lien (Amazon, Zara, Shein…)" /></div>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <div className="space-y-1"><Label className="text-xs">Quantité</Label><Input type="number" min="1" inputMode="numeric" data-testid={`item-qty-${i}`} value={it.quantity} onChange={(e) => setItem(i, "quantity", e.target.value)} className="h-10 rounded-xl" /></div>
+                  <div className="space-y-1"><Label className="text-xs">Prix indicatif (€)</Label><Input type="number" step="0.01" inputMode="decimal" data-testid={`item-price-${i}`} value={it.unit_price_est} onChange={(e) => setItem(i, "unit_price_est", e.target.value)} className="h-10 rounded-xl" /></div>
+                  <div className="space-y-1"><Label className="text-xs">Taille / couleur</Label><Input value={it.variant} onChange={(e) => setItem(i, "variant", e.target.value)} className="h-10 rounded-xl" /></div>
+                  <div className="space-y-1"><Label className="text-xs">Nom (facultatif)</Label><Input data-testid={`item-name-${i}`} value={it.name} onChange={(e) => setItem(i, "name", e.target.value)} className="h-10 rounded-xl" /></div>
                 </div>
                 {items.length > 1 && (
                   <button onClick={() => removeItem(i)} className="mt-2 inline-flex items-center gap-1 text-xs text-red-600 hover:underline" data-testid={`remove-item-${i}`}><Trash2 className="h-3.5 w-3.5" /> Retirer</button>
                 )}
               </div>
             ))}
-            <Button onClick={addItem} variant="outline" className="rounded-xl" data-testid="add-item-btn"><Plus className="mr-1.5 h-4 w-4" /> Ajouter un article</Button>
+            <Button onClick={addItem} variant="outline" className="rounded-xl" data-testid="add-item-btn"><Plus className="mr-1.5 h-4 w-4" /> Ajouter un autre produit</Button>
             <div className="space-y-1"><Label className="text-xs">Notes (facultatif)</Label><Input value={notes} onChange={(e) => setNotes(e.target.value)} className="h-10 rounded-xl" /></div>
             <Button onClick={submit} disabled={busy} data-testid="submit-proxy-btn" className="w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Envoyer la demande"}</Button>
           </CardContent>

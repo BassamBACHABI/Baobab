@@ -45,6 +45,17 @@ Créer `frontend/.env.local` avec `REACT_APP_BACKEND_URL=http://localhost:8000`,
 
 ## 5. Vérifier la recette
 
-Ouvrir `/api/` sur le domaine de l’API (réponse attendue : `{"service":"Baobab Transit API","status":"ok"}`), puis le frontend. Vérifier inscription, connexion, ouverture de l’espace client et chargement des tarifs.
+Ouvrir `/api/` sur le domaine de l’API (réponse attendue : `{"service":"ẸrùMi API","status":"ok"}`), puis le frontend. Vérifier inscription, connexion, ouverture de l’espace client et chargement des tarifs.
 
 Ne pas utiliser cette recette pour des données réelles. Vérifier les conditions du forfait Vercel utilisé avant de publier le projet.
+
+## 6. Domaine d'envoi des e-mails (Brevo)
+
+Envoyer depuis une adresse Gmail fait souvent arriver les e-mails en spam : Gmail ne peut pas certifier qu'ils viennent bien de vous. Avec votre propre domaine :
+
+1. Achetez un nom de domaine (par exemple `erumi.com` ou `erumi.app`, environ 10 à 15 € par an chez OVH, Gandi ou Namecheap). Préférez un nom sans accent.
+2. Dans Brevo : **Expéditeurs, domaines et IP > Domaines > Ajouter un domaine**. Brevo affiche 3 ou 4 enregistrements DNS (code Brevo, DKIM, DMARC).
+3. Copiez ces enregistrements dans la zone DNS de votre registrar, puis cliquez sur **Authentifier** dans Brevo. La propagation peut prendre jusqu'à 24 h.
+4. Créez l'expéditeur `notifications@votre-domaine` dans **Expéditeurs**.
+5. Dans `backend/.env` : `EMAIL_FROM_ADDRESS=notifications@votre-domaine`, `EMAIL_FROM_NAME=ẸrùMi`, `EMAIL_REPLY_TO=` votre adresse de support. Redémarrez l'API.
+6. Profitez du domaine pour le site : `FRONTEND_URL` (backend) et `REACT_APP_SITE_URL` (frontend) en `https://…`. Les e-mails afficheront alors de vrais boutons, et les liens partagés sur WhatsApp montreront l'image d'aperçu.

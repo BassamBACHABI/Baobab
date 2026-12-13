@@ -21,7 +21,7 @@ async def gen_reference(prefix: str, coll, length: int = 6) -> str:
 
 async def gen_customer_reference() -> str:
     for _ in range(20):
-        ref = f"CLB-{_rand(6)}"
+        ref = f"ERM-{_rand(6)}"  # anciens comptes : CLB-XXXXXX (toujours valides)
         if not await db.forwarding_addresses.find_one({"customer_reference": ref}):
             return ref
     raise HTTPException(status_code=500, detail="Référence client indisponible")

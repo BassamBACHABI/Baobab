@@ -1,9 +1,9 @@
-# Baobab Cargo — PRD
+# ẸrùMi — PRD
 
 ## Problème / Vision
 Plateforme web PWA (installable, mobile-first, FR) pour un service de transit de colis **Europe → Bénin**.
 Phase actuelle : **Freight Forwarding** uniquement (adresse de réception, réception & pesée au hub, demande d'expédition, paiement, suivi jusqu'au Bénin). Proxy Shopping = plus tard.
-Marque retenue : **Baobab Cargo** (nom court « Baobab »).
+Marque retenue : **ẸrùMi** (yoruba « Ẹrù mi », « mes bagages ») — anciennement Baobab Cargo / Baobab Transit. Logo : monogramme « E » blanc + point souscrit terracotta.
 
 ## Personas
 - **Client** : particulier au Bénin qui achète en Europe et fait livrer à une adresse de réception.

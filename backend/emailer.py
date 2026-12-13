@@ -6,15 +6,23 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 from dotenv import load_dotenv
+import httpx
 
 from db import db
 from core import now_utc, oid
 
 load_dotenv()
-logger = logging.getLogger("baobab.email")
+logger = logging.getLogger("erumi.email")
 
-EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "Baobab Transit")
+EMAIL_FROM_NAME = os.environ.get("EMAIL_FROM_NAME", "ẸrùMi")
 EMAIL_REPLY_TO = os.environ.get("EMAIL_REPLY_TO")
+EMAIL_FROM_ADDRESS = os.environ.get("EMAIL_FROM_ADDRESS", "")
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+class EmailNotConfigured(RuntimeError):
+    """Aucun fournisseur d'e-mail n'est configuré (BREVO_API_KEY / EMAIL_FROM_ADDRESS)."""
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "")
 
 # ============ Garde-fou structurel (copié du playbook, appelé à chaque envoi) ============
@@ -93,12 +101,44 @@ def _assert_safe_email(subject: str, html: str) -> None:
 
 async def send_email(*, to: str, subject: str, html: str) -> str | None:
     _assert_safe_email(subject, html)
-    # A mail provider must be selected and explicitly configured before customer
-    # notification emails are sent outside this application.
-    raise RuntimeError("Aucun fournisseur d'e-mail n'est configuré.")
+    # Aucun envoi tant que Brevo n'est pas explicitement configuré dans backend/.env.
+    if not (BREVO_API_KEY and EMAIL_FROM_ADDRESS):
+        raise EmailNotConfigured("Aucun fournisseur d'e-mail n'est configuré.")
+    payload = {
+        "sender": {"name": EMAIL_FROM_NAME, "email": EMAIL_FROM_ADDRESS},
+        "to": [{"email": to}],
+        "subject": subject,
+        "htmlContent": html,
+    }
+    if EMAIL_REPLY_TO:
+        payload["replyTo"] = {"email": EMAIL_REPLY_TO}
+    async with httpx.AsyncClient(timeout=15) as client:
+        res = await client.post(BREVO_URL, json=payload, headers={"api-key": BREVO_API_KEY, "accept": "application/json"})
+    if res.status_code >= 300:
+        raise RuntimeError(f"Brevo {res.status_code}: {res.text[:300]}")
+    return res.json().get("messageId")
 
 
-# ============ Modèles français (marque Baobab Cargo) ============
+def payment_config_email(path: str, summary_lines: list[str], requested_by: str):
+    """E-mail envoyé à ADMIN_CONFIRMATION_EMAIL pour valider de nouvelles coordonnées de paiement."""
+    url = _link(path)
+    lines = [
+        f"{escape(requested_by)} a demandé à modifier les coordonnées de paiement affichées aux clients.",
+        "Vérifiez attentivement les nouvelles coordonnées :",
+        *summary_lines,
+        "Elles ne seront affichées aux clients qu'après votre confirmation. Le lien est valable 24 heures.",
+        "<strong>Vous n'êtes pas à l'origine de cette demande ?</strong> Ne cliquez pas : rien ne sera modifié. "
+        "Changez le mot de passe du compte administrateur.",
+    ]
+    if url.startswith("https://"):
+        return "Confirmez les nouvelles coordonnées de paiement", _wrap(
+            "Confirmation requise", lines, cta_label="Confirmer les coordonnées", cta_path=path)
+    # En local (http), le garde-fou interdit les liens non https : lien affiché en texte.
+    lines.append(f"Lien de confirmation : {escape(url)}")
+    return "Confirmez les nouvelles coordonnées de paiement", _wrap("Confirmation requise", lines)
+
+
+# ============ Modèles français (marque ẸrùMi) ============
 def _link(path: str) -> str:
     base = FRONTEND_URL.rstrip("/")
     return f"{base}{path}"
@@ -111,7 +151,11 @@ def _wrap(heading: str, lines: list[str], cta_label=None, cta_path=None) -> str:
         for l in lines
     )
     cta = ""
-    if cta_label and cta_path:
+    if cta_label and cta_path and not _link(cta_path).startswith("https://"):
+        # En local (http), le garde-fou refuse les liens : on affiche l'adresse en texte.
+        paras += (f'<p style="margin:0 0 12px;font-size:13px;line-height:1.6;color:#627d98">'
+                  f'{escape(cta_label)} : {escape(_link(cta_path))}</p>')
+    elif cta_label and cta_path:
         url = _link(cta_path)
         cta = (
             f'<div style="margin:20px 0 4px"><a href="{url}" '
@@ -184,6 +228,21 @@ def _render(event: str, ctx: dict):
                 "Payer maintenant", f"/client/shipments/{escape(str(ctx.get('sid','')))}",
             ),
         )
+    if event == "payment_proof_submitted":
+        return (
+            f"[Action] Justificatif de paiement à vérifier — {ctx.get('reference','')}",
+            _wrap(
+                "Justificatif de paiement reçu",
+                [
+                    f"<strong>{escape(str(ctx.get('client','Un client')))}</strong> a envoyé un justificatif de paiement "
+                    f"pour <strong>{ref}</strong>.",
+                    f"Moyen : <strong>{escape(str(ctx.get('method','')))}</strong> · Montant attendu : "
+                    f"<strong>{escape(str(ctx.get('amount','')))}</strong>.",
+                    "Vérifiez la réception des fonds puis validez ou refusez le paiement depuis le back-office.",
+                ],
+                "Vérifier le paiement", str(ctx.get("path", "/admin")),
+            ),
+        )
     if event == "payment_confirmed":
         return (
             f"Paiement confirmé — expédition {ctx.get('reference','')}",
@@ -244,19 +303,25 @@ def _render(event: str, ctx: dict):
 NON_ESSENTIAL = {"package_received", "quote_ready", "arrived_benin", "delivered"}
 
 
-async def notify_event(event, entity_type, entity_id, *, to_email, ctx, user_id=None):
+def render_simple(subject: str, heading: str, lines: list[str], cta_label=None, cta_path=None):
+    """Objet + HTML prêts à l'envoi (lignes déjà échappées par l'appelant)."""
+    return subject, _wrap(heading, lines, cta_label, cta_path)
+
+
+async def notify_event(event, entity_type, entity_id, *, to_email, ctx=None, user_id=None, rendered=None, essential=None):
     """Envoi idempotent (event + entité) ; respecte la préférence client pour les e-mails non essentiels."""
     if not to_email:
         return
     key = {"event": event, "entity_type": entity_type, "entity_id": str(entity_id)}
     if await db.notifications.find_one(key):
         return
-    if event in NON_ESSENTIAL and user_id:
+    non_essential = (event in NON_ESSENTIAL) if essential is None else not essential
+    if non_essential and user_id:
         prof = await db.profiles.find_one({"_id": oid(user_id)})
         if prof and prof.get("notify_non_essential", True) is False:
             await db.notifications.insert_one({**key, "to": to_email, "status": "SKIPPED", "created_at": now_utc()})
             return
-    subject, html = _render(event, ctx)
+    subject, html = rendered or _render(event, ctx or {})
     status, email_id, err = "SENT", None, None
     try:
         email_id = await send_email(to=to_email, subject=subject, html=html)

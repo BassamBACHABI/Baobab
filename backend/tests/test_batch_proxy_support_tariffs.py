@@ -62,7 +62,7 @@ class TestRebrand:
     def test_root_service_name(self):
         r = requests.get(f"{API}/", timeout=15)
         assert r.status_code == 200
-        assert r.json()["service"] == "Baobab Transit API"
+        assert r.json()["service"] == "ẸrùMi API"
 
 
 # ============ (5/6) Tariffs admin & public ============

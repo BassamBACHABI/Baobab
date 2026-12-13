@@ -1,8 +1,8 @@
-/* Baobab Cargo — service worker
+/* ẸrùMi — service worker
    Met en cache les ressources statiques et fournit une page hors-ligne.
    Ne met JAMAIS en cache les données privées des clients (/api). */
 
-const CACHE = "baobab-static-v2";
+const CACHE = "erumi-static-v3"; // version changée : force le rechargement des icônes et du nom
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = ["/", OFFLINE_URL, "/manifest.json"];
 
@@ -72,9 +72,9 @@ self.addEventListener("push", (event) => {
     try {
         data = event.data ? event.data.json() : {};
     } catch (e) {
-        data = { title: "Baobab Cargo", body: event.data ? event.data.text() : "" };
+        data = { title: "ẸrùMi", body: event.data ? event.data.text() : "" };
     }
-    const title = data.title || "Baobab Cargo";
+    const title = data.title || "ẸrùMi";
     const options = {
         body: data.body || "",
         icon: "/icons/icon-192.png",

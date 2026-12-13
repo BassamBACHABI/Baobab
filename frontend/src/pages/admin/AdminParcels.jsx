@@ -111,7 +111,7 @@ export default function AdminParcels() {
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[240px] flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input data-testid="receive-reference" disabled={unidentified} value={form.customer_reference} onChange={(e) => setForm((f) => ({ ...f, customer_reference: e.target.value.toUpperCase() }))} className="h-11 rounded-xl pl-10" placeholder="Référence client (CLB-XXXXXX)" />
+              <Input data-testid="receive-reference" disabled={unidentified} value={form.customer_reference} onChange={(e) => setForm((f) => ({ ...f, customer_reference: e.target.value.toUpperCase() }))} className="h-11 rounded-xl pl-10" placeholder="Référence client (ERM-XXXXXX)" />
             </div>
             <Button type="button" variant={unidentified ? "default" : "outline"} data-testid="toggle-unidentified" onClick={() => setUnidentified((v) => !v)} className={cn("rounded-xl", unidentified && "bg-accent text-white hover:bg-[#D45A2C]")}>Colis non identifié</Button>
           </div>

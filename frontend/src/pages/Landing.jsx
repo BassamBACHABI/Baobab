@@ -19,22 +19,24 @@ import {
   Minus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Logo } from "@/components/brand/Logo";
+import { Logo, LogoMark } from "@/components/brand/Logo";
+import { WhatsAppButton } from "@/components/common/WhatsAppButton";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Input } from "@/components/ui/input";
 
+// Photos hébergées dans l'app (public/images). À remplacer par vos propres photos (hub, colis, Bénin).
 const IMG = {
-  hero: "https://images.unsplash.com/photo-1774698078446-59299e016718?crop=entropy&cs=srgb&fm=jpg&q=85&w=1040&h=760&fit=crop",
-  warehouse: "https://images.unsplash.com/photo-1781559818983-c32838ee3d55?crop=entropy&cs=srgb&fm=jpg&q=85&w=900&h=700&fit=crop",
-  boxes: "https://images.unsplash.com/photo-1624137527136-66e631bdaa0e?crop=entropy&cs=srgb&fm=jpg&q=85&w=900&h=700&fit=crop",
-  phone: "https://images.unsplash.com/photo-1512428559087-560fa5ceab42?crop=entropy&cs=srgb&fm=jpg&q=85&w=900&h=700&fit=crop",
-  customer: "https://images.pexels.com/photos/6868624/pexels-photo-6868624.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=760&w=1040",
-  proxy: "https://images.unsplash.com/photo-1733503747506-773e56e4078f?crop=entropy&cs=srgb&fm=jpg&q=85&w=1040&h=760&fit=crop",
+  hero: "/images/hero.jpg",
+  warehouse: "/images/warehouse.jpg",
+  boxes: "/images/boxes.jpg",
+  phone: "/images/phone.jpg",
+  customer: "/images/customer.jpg",
+  proxy: "/images/proxy.jpg",
 };
 
 const STATS = [
   { value: "2–3 jours", label: "Livraison par avion après envoi" },
-  { value: "655,957", label: "FCFA pour 1 € (parité affichée)" },
+  { value: "Domicile ou relais", label: "Livraison au Bénin, au choix" },
   { value: "Temps réel", label: "Suivi de chaque colis + notifications" },
   { value: "EUR & FCFA", label: "Devis transparent dans les deux devises" },
 ];
@@ -238,10 +240,21 @@ export default function Landing() {
           </div>
         </section>
 
+        {/* Le nom */}
+        <section className="mx-auto mt-10 max-w-6xl px-4 sm:px-6" data-testid="landing-name">
+          <div className="flex flex-col items-start gap-4 rounded-3xl bg-primary px-6 py-7 text-white sm:flex-row sm:items-center sm:px-8">
+            <LogoMark className="h-12 w-12 shrink-0 ring-1 ring-white/20 rounded-[11px]" />
+            <p className="text-base leading-relaxed text-white/85 sm:text-lg">
+              <span className="font-bold text-white">Pourquoi « ẸrùMi » ?</span> En yoruba, <em className="font-semibold not-italic text-accent">ẹrù mi</em> veut dire
+              « mes bagages ». Vos colis ne sont pas de simples numéros : nous en prenons soin comme s'ils étaient les nôtres, de l'Europe jusqu'au Bénin.
+            </p>
+          </div>
+        </section>
+
         {/* Pourquoi */}
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
           <div className="max-w-2xl">
-            <p className="text-xs font-bold uppercase tracking-widest text-accent">Pourquoi Baobab Transit</p>
+            <p className="text-xs font-bold uppercase tracking-widest text-accent">Pourquoi ẸrùMi</p>
             <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               Tout pour recevoir vos colis sereinement
             </h2>
@@ -320,7 +333,7 @@ export default function Landing() {
                 <h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Achats pour moi : nous achetons en Europe pour vous</h2>
                 <p className="mt-3 text-base leading-relaxed text-white/70">
                   Pas de carte bancaire européenne ? Un vendeur qui ne livre qu'en Europe ? Envoyez-nous les
-                  liens de vos articles : <span className="font-semibold text-white">Baobab Transit</span> les achète,
+                  liens de vos articles : <span className="font-semibold text-white">ẸrùMi</span> les achète,
                   les réceptionne à son hub, puis vous les expédie au Bénin.
                 </p>
                 <ul className="mt-5 space-y-2">
@@ -702,10 +715,11 @@ export default function Landing() {
               <a href="#paiement" className="text-sm text-muted-foreground hover:text-accent">Paiement</a>
               <Link to="/login" className="text-sm text-muted-foreground hover:text-accent">Espace client</Link>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">© {new Date().getFullYear()} Baobab Transit · Transit Europe → Bénin</p>
+            <p className="mt-2 text-xs text-muted-foreground">© {new Date().getFullYear()} ẸrùMi · Transit Europe → Bénin</p>
           </div>
         </div>
       </footer>
+      <WhatsAppButton message="Bonjour ẸrùMi, j'ai une question sur l'envoi de colis vers le Bénin." className="bottom-5 sm:right-6" />
     </div>
   );
 }

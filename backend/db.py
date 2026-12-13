@@ -1,4 +1,4 @@
-"""PostgreSQL JSONB store for the existing Baobab document model.
+"""PostgreSQL JSONB store for the existing ẸrùMi document model.
 
 All persistence is hosted by Supabase Postgres. This small compatibility layer
 keeps the existing server-side authorization and business rules while mapping

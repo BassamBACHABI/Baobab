@@ -49,6 +49,7 @@ DEFAULT_SETTINGS = {
     "default_transport_mode": ("AIR", "str"),
     "proxy_commission_percent": ("10", "num"),
     "proxy_commission_min_eur": ("5", "num"),
+    "support_whatsapp": ("", "str"),  # numéro international sans + ni espaces, ex. 22901970000000
 }
 
 

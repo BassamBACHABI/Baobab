@@ -1,34 +1,41 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Upload, CheckCircle2, Clock3, ExternalLink, Ship, Loader2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock3, ExternalLink, Ship, Loader2, CreditCard, Plane } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiError } from "@/lib/api";
+import { pickDefaultZoneId, saveZoneId, zoneLabel } from "@/lib/prefs";
 import { StatusBadge, STATUS_LABELS } from "@/components/common/StatusBadge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PaymentProofForm } from "@/components/payment/PaymentProofForm";
 
 export default function ClientProxyDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [order, setOrder] = useState(null);
   const [payment, setPayment] = useState(null);
-  const [method, setMethod] = useState("WERO");
-  const [proof, setProof] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [zones, setZones] = useState([]);
   const [zoneId, setZoneId] = useState("");
-  const [transport, setTransport] = useState("AIR");
   const [shipQuote, setShipQuote] = useState(null);
+  const [quoting, setQuoting] = useState(false);
   const [shipment, setShipment] = useState(null);
 
   const load = async () => {
     try {
       const [o, z] = await Promise.all([api.get(`/me/proxy-orders/${id}`), api.get("/delivery-zones")]);
+      const activeZones = (z.data || []).filter((x) => x.active !== false);
+      let pay = (o.data.payments || []).find((x) => ["PENDING", "SUBMITTED", "PAID"].includes(x.status)) || null;
+      // Paiement enchaîné : devis prêt → formulaire de paiement ouvert directement (endpoint idempotent).
+      if (o.data.status === "QUOTED" && !pay) {
+        try { pay = (await api.post(`/me/proxy-orders/${id}/pay`)).data; } catch { /* le bouton reste disponible */ }
+      }
       setOrder(o.data);
-      setPayment((o.data.payments || []).find((x) => ["PENDING", "SUBMITTED", "PAID"].includes(x.status)) || null);
-      setZones((z.data || []).filter((x) => x.active !== false));
+      setPayment(pay);
+      setZones(activeZones);
+      setZoneId((cur) => cur || pickDefaultZoneId(activeZones));
       if (o.data.shipment_id) {
         try { const sh = await api.get(`/me/shipments/${o.data.shipment_id}`); setShipment(sh.data); } catch (e) { /* ignore */ }
       } else { setShipment(null); }
@@ -42,27 +49,31 @@ export default function ClientProxyDetail() {
     try { const { data } = await api.post(`/me/proxy-orders/${id}/pay`); setPayment(data); }
     catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
   };
-  const submitProof = async () => {
-    if (!proof) { toast.error("Choisissez un justificatif de paiement."); return; }
-    const form = new FormData(); form.append("method", method); form.append("file", proof);
-    setBusy(true);
-    try {
-      const { data } = await api.post(`/me/payments/${payment.id}/proof`, form);
-      setPayment(data); setProof(null); toast.success("Justificatif transmis pour vérification."); await load();
-    } catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
+
+  const shipBody = () => {
+    const zone = zones.find((z) => z.id === zoneId);
+    return { delivery_zone_id: zoneId, delivery_mode: zone?.delivery_mode || "PICKUP_POINT", transport_mode: "AIR" };
   };
 
-  const getShipQuote = async () => {
-    if (!zoneId) { toast.error("Choisissez une zone."); return; }
-    const zone = zones.find((z) => z.id === zoneId);
-    setBusy(true);
-    try { const { data } = await api.post(`/me/proxy-orders/${id}/ship-quote`, { delivery_zone_id: zoneId, delivery_mode: zone?.delivery_mode || "PICKUP_POINT", transport_mode: transport }); setShipQuote(data); }
-    catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
-  };
+  // Devis d'expédition calculé automatiquement dès que la commande est reçue et qu'une zone est choisie.
+  const canShip = order?.status === "RECEIVED" && !order?.shipment_id && !!order?.received_weight_kg;
+  useEffect(() => {
+    setShipQuote(null);
+    if (!canShip || !zoneId || !zones.length) return;
+    let cancelled = false;
+    setQuoting(true);
+    api.post(`/me/proxy-orders/${id}/ship-quote`, shipBody())
+      .then(({ data }) => { if (!cancelled) setShipQuote(data); })
+      .catch((err) => { if (!cancelled) toast.error(apiError(err.response?.data?.detail) || err.message); })
+      .finally(() => { if (!cancelled) setQuoting(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canShip, zoneId, zones, id]);
+
+  const chooseZone = (zid) => { setZoneId(zid); saveZoneId(zid); };
   const confirmShip = async () => {
-    const zone = zones.find((z) => z.id === zoneId);
     setBusy(true);
-    try { const { data } = await api.post(`/me/proxy-orders/${id}/ship`, { delivery_zone_id: zoneId, delivery_mode: zone?.delivery_mode || "PICKUP_POINT", transport_mode: transport }); toast.success("Expédition créée"); navigate(`/client/shipments/${data.id}`); }
+    try { const { data } = await api.post(`/me/proxy-orders/${id}/ship`, shipBody()); saveZoneId(zoneId); toast.success("Expédition créée"); navigate(`/client/shipments/${data.id}`); }
     catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); } finally { setBusy(false); }
   };
 
@@ -104,13 +115,7 @@ export default function ClientProxyDetail() {
             <p className="text-xs text-muted-foreground">Taux : 1 € = {q.eur_xof_rate} FCFA</p>
           </div>
           {order.status === "QUOTED" && !payment && <Button onClick={startPay} disabled={busy} data-testid="proxy-pay-btn" className="mt-4 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Continuer vers le paiement</Button>}
-          {payment?.status === "PENDING" && <div className="mt-4 space-y-3 rounded-xl border border-border bg-card p-4" data-testid="proxy-payment-proof-form">
-            <p className="text-sm">Payez {payment.amount} {payment.currency} par Wero, PayPal ou virement IBAN. Contactez l’équipe pour obtenir les coordonnées de règlement, puis déposez votre justificatif.</p>
-            <select aria-label="Mode de paiement" value={method} onChange={(e) => setMethod(e.target.value)} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"><option value="WERO">Wero</option><option value="PAYPAL">PayPal</option><option value="IBAN">Virement IBAN</option></select>
-            <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setProof(e.target.files?.[0] || null)} className="block w-full text-sm" />
-            <p className="text-xs text-muted-foreground">JPG, PNG, WebP ou PDF · 8 Mo maximum</p>
-            <Button onClick={submitProof} disabled={busy || !proof} className="w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]"><Upload className="mr-2 h-4 w-4" />Envoyer le justificatif</Button>
-          </div>}
+          {payment?.status === "PENDING" && <PaymentProofForm payment={payment} amountEur={q.total_eur} reference={order.reference} testId="proxy-payment-proof-form" onSubmitted={async (data) => { setPayment(data); await load(); }} />}
           {payment?.status === "SUBMITTED" && <p className="mt-4 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><Clock3 className="h-4 w-4" />Justificatif reçu ({payment.payment_method}). En attente de vérification par l’équipe.</p>}
           {payment?.status === "PAID" && <p className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900"><CheckCircle2 className="h-4 w-4" />Paiement confirmé.</p>}
         </CardContent></Card>
@@ -139,25 +144,20 @@ export default function ClientProxyDetail() {
             </div>
           ) : order.status === "RECEIVED" ? (
             <div className="mt-4 space-y-3">
-              <p className="text-sm font-semibold">Valider l'expédition vers le Bénin</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <select data-testid="proxy-zone-select" value={zoneId} onChange={(e) => { setZoneId(e.target.value); setShipQuote(null); }} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
-                  <option value="">Zone de livraison…</option>
-                  {zones.map((z) => (<option key={z.id} value={z.id}>{z.name} ({z.delivery_mode === "HOME" ? "Domicile" : "Point relais"})</option>))}
-                </select>
-                <select data-testid="proxy-transport-select" value={transport} onChange={(e) => { setTransport(e.target.value); setShipQuote(null); }} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
-                  <option value="AIR">Aérien (2–3 jours)</option><option value="SEA">Maritime</option>
-                </select>
-              </div>
-              {!shipQuote ? (
-                <Button onClick={getShipQuote} disabled={busy} data-testid="proxy-ship-quote-btn" variant="outline" className="rounded-xl">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Obtenir un devis"}</Button>
-              ) : (
+              <p className="text-sm font-semibold">Expédier vers le Bénin</p>
+              <select data-testid="proxy-zone-select" value={zoneId} onChange={(e) => chooseZone(e.target.value)} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm">
+                <option value="">Zone de livraison…</option>
+                {zones.map((z) => (<option key={z.id} value={z.id}>{zoneLabel(z)}</option>))}
+              </select>
+              <p className="flex items-center gap-2 text-sm text-muted-foreground"><Plane className="h-4 w-4" /> Transport aérien · 2 à 3 jours</p>
+              {quoting && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Calcul du prix…</div>}
+              {shipQuote && (
                 <div className="rounded-xl border border-accent/40 bg-accent/5 p-4 text-sm" data-testid="proxy-ship-quote">
                   <div className="flex justify-between"><span className="text-muted-foreground">Transport ({shipQuote.total_billable_weight_kg} kg)</span><span>{shipQuote.transport_eur} €</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Livraison locale</span><span>{shipQuote.delivery_fee_xof} FCFA</span></div>
                   <div className="my-2 h-px bg-border" />
                   <div className="flex justify-between text-base font-bold"><span>Total</span><span>{shipQuote.total_eur} € · {shipQuote.total_xof} FCFA</span></div>
-                  <Button onClick={confirmShip} disabled={busy} data-testid="proxy-confirm-ship-btn" className="mt-3 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Valider et créer l'expédition</Button>
+                  <Button onClick={confirmShip} disabled={busy} data-testid="proxy-confirm-ship-btn" className="mt-3 w-full rounded-xl bg-accent text-white hover:bg-[#D45A2C]">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirmer et payer"}</Button>
                 </div>
               )}
             </div>

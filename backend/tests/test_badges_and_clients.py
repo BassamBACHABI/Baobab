@@ -58,9 +58,9 @@ class TestAdminClients:
         emails = {c.get("email") for c in data}
         assert "awa@example.com" in emails
         assert "koffi@example.com" in emails
-        # customer_reference should be CLB-XXXXXX
+        # customer_reference should be ERM-XXXXXX
         awa = next(c for c in data if c["email"] == "awa@example.com")
-        assert awa.get("customer_reference", "").startswith("CLB-")
+        assert awa.get("customer_reference", "").startswith(("CLB-", "ERM-"))
         assert "_id" not in awa  # serialize should strip
 
     def test_admin_clients_requires_auth(self):

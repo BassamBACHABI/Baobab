@@ -37,7 +37,13 @@ function NavItems({ onNavigate }) {
   const items = NAV.filter((i) => !i.adminOnly || isAdmin);
   const [badges, setBadges] = useState({});
   useEffect(() => {
-    api.get("/admin/badges").then(({ data }) => setBadges(data)).catch(() => {});
+    const refresh = () => api.get("/admin/badges").then(({ data }) => setBadges(data)).catch(() => {});
+    refresh();
+    // Rafraîchissement régulier + au retour sur l'onglet, pour voir les nouveaux justificatifs sans naviguer.
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+    const onVisible = () => { if (!document.hidden) refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [location.pathname]);
   return (
     <nav className="space-y-1" data-testid="admin-nav">
@@ -134,7 +140,7 @@ export default function AdminLayout() {
             >
               <SheetTitle className="sr-only">Menu du back-office</SheetTitle>
               <SheetDescription className="sr-only">
-                Navigation entre les sections du back-office Baobab Transit.
+                Navigation entre les sections du back-office ẸrùMi.
               </SheetDescription>
               <div className="mb-6 mt-2 px-2">
                 <Logo textClassName="text-white" />

@@ -1,4 +1,4 @@
-"""Baobab Cargo — Backend integration tests (pytest)
+"""ẸrùMi — Backend integration tests (pytest)
 
 Covers: auth (register/login/me), per-user isolation, RBAC via user_roles,
 reference data, package flows, shipments, payments, and social login guards.
@@ -90,13 +90,13 @@ class TestAuth:
         assert data["user"]["roles"] == ["CLIENT"]
         tok = data["access_token"]
 
-        # forwarding address auto-created with CLB-XXXXXX
+        # forwarding address auto-created with ERM-XXXXXX
         r2 = requests.get(f"{API}/me/forwarding-address", headers=_h(tok), timeout=15)
         assert r2.status_code == 200
         fwd = r2.json()
         assert len(fwd) >= 1
         ref = fwd[0]["customer_reference"]
-        assert ref.startswith("CLB-") and len(ref) == 10, f"bad ref {ref}"
+        assert ref.startswith(("CLB-", "ERM-")) and len(ref) == 10, f"bad ref {ref}"
 
         # duplicate email -> 409
         r3 = requests.post(f"{API}/auth/register", json={

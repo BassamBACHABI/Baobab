@@ -35,6 +35,9 @@ from statemachine import (
     PACKAGE_TRANSITIONS, SHIPMENT_TRANSITIONS, PAYMENT_TRANSITIONS,
 )
 from emailer import notify_event
+from status_notify import start_request, flush_transitions
+from payment_config import router as payment_config_router, PROTECTED_SETTING_KEYS
+from role_requests import router as role_requests_router
 from push import push_to_user
 from seed import run_seed
 
@@ -43,9 +46,9 @@ def _q2(x):
     return str(Decimal(str(x)).quantize(Decimal("0.01")))
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("baobab")
+logger = logging.getLogger("erumi")
 
-app = FastAPI(title="Baobab Transit API")
+app = FastAPI(title="ẸrùMi API")
 api = APIRouter(prefix="/api")
 
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
@@ -110,7 +113,7 @@ async def _client_contact(user_id):
 # ============ AUTH ============
 @api.get("/")
 async def root():
-    return {"service": "Baobab Transit API", "status": "ok"}
+    return {"service": "ẸrùMi API", "status": "ok"}
 
 
 @api.post("/auth/register")
@@ -454,6 +457,12 @@ async def public_tariffs():
              "price_per_kg": t.get("price_per_kg"), "fixed_fee": t.get("fixed_fee")} for t in docs]
 
 
+@api.get("/public/contact")
+async def public_contact():
+    """Coordonnées publiques du support (bouton WhatsApp)."""
+    return {"whatsapp": await get_setting("support_whatsapp", "") or ""}
+
+
 @api.get("/public/pricing")
 async def public_pricing():
     tariff_docs = await db.tariffs.find({
@@ -495,17 +504,24 @@ async def public_pricing():
 
 @api.get("/settings")
 async def list_settings(user=Depends(get_current_user)):
-    return serialize(await db.app_settings.find().to_list(100))
+    # Les coordonnées de paiement ont leur propre circuit (avec confirmation par e-mail).
+    return serialize([s for s in await db.app_settings.find().to_list(100) if s.get("key") not in PROTECTED_SETTING_KEYS])
 
 
 @api.put("/settings/{key}")
 async def update_setting(key: str, body: SettingIn, user=Depends(require_roles("ADMIN"))):
-    existing = await db.app_settings.find_one({"key": key})
+    existing = await db.app_settings.find_one({"key": key}) if key not in PROTECTED_SETTING_KEYS else None
     if not existing:
         raise HTTPException(status_code=404, detail="Paramètre introuvable")
     from core import to_num
     kind = existing.get("kind", "str")
     new_val = int(body.value) if kind == "int" else (to_num(body.value) if kind == "num" else body.value)
+    if key == "support_whatsapp":
+        new_val = "".join(c for c in str(body.value) if c.isdigit())
+        if new_val.startswith("00"):
+            new_val = new_val[2:]
+        if new_val and not 8 <= len(new_val) <= 15:
+            raise HTTPException(status_code=400, detail="Numéro WhatsApp invalide : format international attendu, ex. +229 01 97 00 00 00")
     await db.app_settings.update_one({"key": key}, {"$set": {"value": new_val, "updated_at": now_utc()}})
     await write_audit(user["id"], "SETTING_UPDATE", "SETTING", key,
                       {"value": existing.get("value")}, {"value": new_val})
@@ -762,13 +778,6 @@ async def create_shipment(body: QuoteIn, user=Depends(get_current_user)):
     await db.status_history.insert_one({"entity_type": "SHIPMENT", "entity_id": sid, "from_status": None, "to_status": "DRAFT", "actor_id": user["id"], "reason": "Création", "created_at": now_utc()})
     await write_audit(user["id"], "SHIPMENT_CREATE", "SHIPMENT", sid, None, snap)
     await transition_status("SHIPMENT", sid, "AWAITING_PAYMENT", user["id"], "Devis validé")
-    contact = await _client_contact(user["id"])
-    if contact:
-        await notify_event(
-            "quote_ready", "SHIPMENT", sid, to_email=contact["email"], user_id=user["id"],
-            ctx={"name": contact["name"], "reference": ref, "sid": sid,
-                 "total_eur": snap.get("total_eur"), "total_xof": snap.get("total_xof")},
-        )
     await push_to_user(user["id"], "Devis prêt",
                        f"Votre devis {ref} est disponible : {snap.get('total_eur')} €.",
                        f"/client/shipments/{sid}")
@@ -844,7 +853,41 @@ async def submit_payment_proof(pid: str, method: str = Form(...), file: UploadFi
     await db.status_history.insert_one({"entity_type": "PAYMENT", "entity_id": pid, "from_status": payment.get("status"), "to_status": "SUBMITTED", "actor_id": user["id"], "reason": "Justificatif transmis", "created_at": now_utc()})
     audit_before = {key: payment.get(key) for key in ("status", "payment_method", "proof_content_type", "proof_submitted_at")}
     await write_audit(user["id"], "PAYMENT_PROOF_SUBMIT", "PAYMENT", pid, audit_before, {"payment_method": method, "proof_content_type": content_type, "proof_submitted_at": now_utc()})
+    try:
+        await _notify_staff_payment_proof(payment, method)
+    except Exception as e:  # noqa: BLE001 — la notification ne doit jamais bloquer le client
+        logger.error("Notification admin du justificatif %s impossible : %s", pid, e)
     return _payment_public(await db.payments.find_one({"_id": oid(pid)}))
+
+
+PAYMENT_METHOD_LABELS = {"WERO": "Wero", "PAYPAL": "PayPal", "IBAN": "Virement IBAN"}
+
+
+async def _notify_staff_payment_proof(payment, method):
+    """Prévient l'admin (e-mail + push) qu'un justificatif attend une vérification."""
+    pid = str(payment["_id"])
+    if payment.get("shipment_id"):
+        ent = await db.shipments.find_one({"_id": oid(payment["shipment_id"])})
+        path = f"/admin/shipments/{payment['shipment_id']}"
+        eur = (ent or {}).get("cost_eur")
+    else:
+        ent = await db.proxy_orders.find_one({"_id": oid(payment.get("order_id"))})
+        path = f"/admin/proxy/{payment.get('order_id')}"
+        eur = (ent or {}).get("total_eur")
+    reference = (ent or {}).get("reference", "")
+    contact = await _client_contact(payment.get("user_id"))
+    amount = f"{to_decimal(eur)} € · {to_decimal(payment.get('amount'))} FCFA" if eur else f"{to_decimal(payment.get('amount'))} FCFA"
+    to = os.environ.get("ADMIN_EMAIL") or os.environ.get("ADMIN_CONFIRMATION_EMAIL")
+    if to:
+        # Clé d'idempotence par envoi : un nouveau justificatif déclenche un nouvel e-mail.
+        await notify_event(
+            "payment_proof_submitted", "PAYMENT", f"{pid}@{now_utc().isoformat()}", to_email=to,
+            ctx={"client": (contact or {}).get("name") or "Un client", "reference": reference,
+                 "method": PAYMENT_METHOD_LABELS.get(method, method), "amount": amount, "path": path},
+        )
+    async for role in db.user_roles.find({"role": "ADMIN"}):
+        await push_to_user(role["user_id"], "Justificatif à vérifier",
+                           f"{reference} : paiement {PAYMENT_METHOD_LABELS.get(method, method)} à vérifier.", path)
 
 
 async def _process_payment(payment_id, result, actor):
@@ -862,14 +905,6 @@ async def _process_payment(payment_id, result, actor):
             if s and s.get("status") == "AWAITING_PAYMENT":
                 await transition_status("SHIPMENT", sid, "PAID", actor, "Paiement confirmé")
             if s:
-                contact = await _client_contact(s.get("user_id"))
-                if contact:
-                    await notify_event(
-                        "payment_confirmed", "PAYMENT", payment_id, to_email=contact["email"],
-                        user_id=s.get("user_id"),
-                        ctx={"name": contact["name"], "reference": s.get("reference"), "sid": sid,
-                             "amount": str(to_decimal(p.get("amount")) or ""), "currency": p.get("currency", "XOF")},
-                    )
                 await push_to_user(s.get("user_id"), "Paiement confirmé",
                                    f"Paiement reçu pour l'expédition {s.get('reference')}.",
                                    f"/client/shipments/{sid}")
@@ -1109,11 +1144,15 @@ async def admin_badges(user=Depends(require_roles("ADMIN", "OPERATOR"))):
     for m in msgs:
         last[m["user_id"]] = m.get("sender")
     support = sum(1 for v in last.values() if v == "CLIENT")
-    proxy = 0
+    proxy = shipments = 0
     if is_admin(user):
         proxy = await db.proxy_orders.count_documents({"status": {"$in": ["REQUESTED", "PAID"]}})
+        # Justificatifs de paiement en attente de vérification.
+        submitted = await db.payments.find({"status": "SUBMITTED"}, {"shipment_id": 1, "order_id": 1}).to_list(1000)
+        shipments = sum(1 for p in submitted if p.get("shipment_id"))
+        proxy += sum(1 for p in submitted if not p.get("shipment_id") and p.get("order_id"))
     parcels = await db.packages.count_documents({"status": {"$in": ["EXPECTED", "UNIDENTIFIED"]}})
-    return {"support": support, "proxy": proxy, "parcels": parcels}
+    return {"support": support, "proxy": proxy, "parcels": parcels, "shipments": shipments}
 
 
 # ============ ADMIN : clients ============
@@ -1355,14 +1394,6 @@ async def admin_receive(body: ReceiveIn, user=Depends(require_roles("ADMIN", "OP
         await transition_status("PACKAGE", pid, "STORED", user["id"], "Mise en stock")
     pkg = await db.packages.find_one({"_id": oid(pid)})
     if pkg.get("user_id"):
-        contact = await _client_contact(pkg["user_id"])
-        if contact:
-            await notify_event(
-                "package_received", "PACKAGE", pid, to_email=contact["email"], user_id=pkg["user_id"],
-                ctx={"name": contact["name"], "reference": pkg.get("reference"),
-                     "weight": str(to_decimal(pkg.get("billable_weight_kg")) or "—"),
-                     "status_label": STATUS_LABELS["PACKAGE"].get(pkg.get("status"), pkg.get("status"))},
-            )
         await push_to_user(pkg["user_id"], "Colis reçu",
                            f"Votre colis {pkg.get('reference')} est arrivé au hub.", "/client/parcels")
     elif pkg.get("status") == "UNIDENTIFIED":
@@ -1511,14 +1542,6 @@ async def admin_ship_transition(sid: str, body: TransitionIn, user=Depends(requi
     elif body.to_status == "DELIVERED":
         for pid in links:
             await _try_pkg(pid, "DELIVERED", user["id"])
-    contact = await _client_contact(ship.get("user_id"))
-    if contact and body.to_status in ("SHIPPED", "ARRIVED_BENIN", "DELIVERED"):
-        ev = {"SHIPPED": "shipment_created", "ARRIVED_BENIN": "arrived_benin", "DELIVERED": "delivered"}[body.to_status]
-        await notify_event(
-            ev, "SHIPMENT", f"{sid}:{body.to_status}", to_email=contact["email"], user_id=ship.get("user_id"),
-            ctx={"name": contact["name"], "reference": ship.get("reference"), "sid": sid,
-                 "tracking_number": ship.get("tracking_number") or "—"},
-        )
     if body.to_status in ("SHIPPED", "ARRIVED_BENIN", "DELIVERED"):
         pmsg = {
             "SHIPPED": ("Expédition en route", f"{ship.get('reference')} a été expédiée."),
@@ -1809,6 +1832,26 @@ async def admin_dashboard_margin(
 
 
 app.include_router(api)
+
+
+class StatusNotifyMiddleware:
+    """Envoie les e-mails de changement de statut une fois la réponse partie (un e-mail par élément)."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        token = start_request()
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            await flush_transitions(token)
+
+
+app.add_middleware(StatusNotifyMiddleware)
+app.include_router(payment_config_router)
+app.include_router(role_requests_router)
 
 app.add_middleware(
     CORSMiddleware,
