@@ -4,7 +4,7 @@
 |---|---|---|
 | Site (React) | Vercel, projet `erumi-web` | `https://erumi.fr` et `https://www.erumi.fr` |
 | API (FastAPI) | Vercel, projet `erumi-api` | `https://api.erumi.fr` |
-| Base de données | Supabase, projet **dédié à la production** | — |
+| Base de données | Supabase, projet `Erumi Prod` (réf. `hfueragrwoezyuhaxfxz`, Paris `eu-west-3`, PostgreSQL 17) | `db.hfueragrwoezyuhaxfxz.supabase.co` |
 | E-mails | Brevo | `notifications@erumi.fr` |
 | Domaine | IONOS (les DNS restent chez IONOS) | — |
 
@@ -16,9 +16,24 @@ Fusionner la pull request `ux/gains-rapides` dans `main` : Vercel déploie la br
 
 ## 1. Base Supabase de production
 
-1. Créer un **nouveau** projet Supabase, région **eu-west-3 (Paris)**. Ne pas réutiliser la base de recette.
-2. **SQL Editor** : exécuter `supabase/migrations/20261206000000_postgres_jsonb_store.sql`.
-3. **Connect > Transaction pooler** : copier l'URI, y remplacer le mot de passe. C'est `SUPABASE_DB_URL`.
+Projet créé le 13/12/2026, distinct de la base de recette :
+
+| Élément | Valeur |
+|---|---|
+| Nom | `Erumi Prod` |
+| Référence (project ref) | `hfueragrwoezyuhaxfxz` |
+| Région | `eu-west-3` (Paris) |
+| PostgreSQL | 17 |
+| Hôte direct | `db.hfueragrwoezyuhaxfxz.supabase.co` (port 5432) |
+| Schéma | migration `20261206000000_postgres_jsonb_store.sql` appliquée (table `public.app_documents`, RLS active) |
+
+**`SUPABASE_DB_URL`** : **Connect > Transaction pooler**, copier l'URI et y remplacer le mot de passe. Elle a la forme :
+
+```
+postgresql://postgres.hfueragrwoezyuhaxfxz:<MOT_DE_PASSE>@<HÔTE_POOLER>:6543/postgres?sslmode=require
+```
+
+Recopier l'hôte du pooler tel qu'affiché par Supabase (`aws-…-eu-west-3.pooler.supabase.com`). Le mot de passe n'est jamais versionné : il vit dans les variables Vercel et dans `backend/.env` en local.
 
 Limites du plan gratuit : 500 Mo, **pas de sauvegardes automatiques** (voir étape 7), projet mis en pause après une semaine sans aucune activité.
 
