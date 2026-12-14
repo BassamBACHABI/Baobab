@@ -118,6 +118,13 @@ function FaqItem({ item, open, onToggle, index }) {
   );
 }
 
+// Le retrait au point relais est offert (devis automatiques) ; seule la livraison à domicile est payante.
+const zoneFeeXof = (zone) => (zone.delivery_mode === "PICKUP_POINT" ? 0 : Number(zone.fee_xof || 0));
+const zoneFeeLabel = (zone) => {
+  const fee = zoneFeeXof(zone);
+  return fee ? formatXOF(fee) : "Offert";
+};
+
 export default function Landing() {
   const [openFaq, setOpenFaq] = useState(0);
   const [pricing, setPricing] = useState({ tariffs: [], delivery_zones: [], eur_xof_rate: "655.957", volumetric_divisor: 5000 });
@@ -156,7 +163,7 @@ export default function Landing() {
   const transportCost = selectedTariff
     ? billableWeight * Number(selectedTariff.price_per_kg) + Number(selectedTariff.fixed_fee || 0)
     : null;
-  const deliveryCostXof = selectedZone ? Number(selectedZone.fee_xof || 0) : null;
+  const deliveryCostXof = selectedZone ? zoneFeeXof(selectedZone) : null;
   const totalCostXof = transportCost !== null && deliveryCostXof !== null
     ? transportCost * eurXofRate + deliveryCostXof
     : null;
@@ -410,7 +417,7 @@ export default function Landing() {
                     >
                       {deliveryZones.length ? deliveryZones.map((zone) => (
                         <option key={zone.id} value={zone.id}>
-                          {zone.city} · {zone.delivery_mode === "HOME" ? "À domicile" : "Point relais"} · {formatXOF(Number(zone.fee_xof))}
+                          {zone.city} · {zone.delivery_mode === "HOME" ? "À domicile" : "Point relais"} · {zoneFeeLabel(zone)}
                         </option>
                       )) : <option value="">Zone à confirmer</option>}
                     </select>
@@ -465,7 +472,7 @@ export default function Landing() {
                     </div>
                     <div className="mt-5 grid gap-2 border-t border-white/15 pt-4 text-sm sm:grid-cols-2">
                       <div className="flex justify-between gap-3"><span className="text-white/70">Transport</span><span className="font-semibold">{formatEUR(transportCost)}</span></div>
-                      <div className="flex justify-between gap-3"><span className="text-white/70">Livraison locale</span><span className="font-semibold">{formatXOF(deliveryCostXof)}</span></div>
+                      <div className="flex justify-between gap-3"><span className="text-white/70">Livraison locale</span><span className="font-semibold">{deliveryCostXof ? formatXOF(deliveryCostXof) : "Offerte"}</span></div>
                     </div>
                     <p className="mt-4 text-xs leading-relaxed text-white/60">
                       Estimation indicative selon les tarifs et la zone sélectionnée. Le montant définitif est confirmé après réception et pesée au hub.
@@ -554,7 +561,7 @@ export default function Landing() {
                   Choisissez comment recevoir votre colis
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  Les frais locaux s’ajoutent au transport. Voici les options actuellement proposées à Cotonou.
+                  Le retrait au point relais est offert. La livraison à domicile est en option, avec des frais en plus. Voici les options actuellement proposées à Cotonou.
                 </p>
               </div>
               <Button asChild variant="outline" className="w-fit rounded-xl" data-testid="delivery-options-cta">
@@ -576,7 +583,7 @@ export default function Landing() {
                         {zone.delivery_mode === "HOME" ? "Livraison à domicile" : "Retrait au point relais"}
                       </h3>
                     </div>
-                    <p className="shrink-0 text-right text-base font-extrabold text-foreground">{formatXOF(Number(zone.fee_xof))}</p>
+                    <p className="shrink-0 text-right text-base font-extrabold text-foreground">{zoneFeeLabel(zone)}</p>
                   </article>
                 );
               }) : (
@@ -586,7 +593,7 @@ export default function Landing() {
               )}
             </div>
             <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-              Les frais affichés correspondent à la zone choisie dans le calculateur. Le montant définitif figure sur votre devis.
+              Le montant définitif figure sur votre devis.
             </p>
           </div>
         </section>
