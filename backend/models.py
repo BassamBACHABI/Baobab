@@ -59,6 +59,14 @@ class HubIn(BaseModel):
     active: bool = True
 
 
+class HubUpdateIn(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    address_line: Optional[str] = Field(default=None, min_length=1, max_length=300)
+    city: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    postal_code: Optional[str] = Field(default=None, max_length=20)
+    active: Optional[bool] = None
+
+
 class CarrierIn(BaseModel):
     name: str
     active: bool = True
