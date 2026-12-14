@@ -27,7 +27,7 @@ export function Logo({ className, showText = true, textClassName }) {
         <div className={cn("leading-none", textClassName)}>
           <span className="block text-lg font-extrabold tracking-tight">{BRAND}</span>
           <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">
-            Europe → Bénin
+            Europe ⇄ Bénin
           </span>
         </div>
       )}

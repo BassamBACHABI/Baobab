@@ -12,6 +12,7 @@ const SLIDES = [
     alt: "Avion cargo en cours de chargement sur le tarmac",
     tag: "Transport",
     title: "France → Bénin par avion, en 2 à 3 jours",
+    text: "Et dans l’autre sens aussi : du Bénin vers l’Europe, sur devis.",
     cta: "Envoyer un colis",
   },
   {

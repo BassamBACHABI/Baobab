@@ -515,7 +515,17 @@ async def public_pricing():
         ],
         "eur_xof_rate": str(await get_setting("eur_xof_rate", 655.957)),
         "volumetric_divisor": int(await get_setting("volumetric_divisor", 5000)),
+        "hubs": await _public_hubs(),
     }
+
+
+async def _public_hubs():
+    """Hubs actifs où déposer un colis en main propre : ville et pays seulement (l'adresse reste dans l'espace client)."""
+    countries = {str(c["_id"]): c.get("name") for c in await db.countries.find().to_list(100)}
+    hubs = await db.logistic_hubs.find({"active": True}).to_list(100)
+    out = [{"name": h.get("name"), "city": h.get("city"), "country": countries.get(h.get("country_id"), "")} for h in hubs]
+    out.sort(key=lambda h: (h["country"] or "", h["city"] or ""))
+    return out
 
 
 @api.get("/settings")

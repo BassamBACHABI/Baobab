@@ -1,7 +1,7 @@
 {
-  "name": "ẸrùMi — Colis Europe → Bénin",
+  "name": "ẸrùMi — Colis Europe ⇄ Bénin",
   "short_name": "ẸrùMi",
-  "description": "Service de transit de colis Europe → Bénin : adresse de réception, pesée au hub, expédition et suivi.",
+  "description": "Service de transit de colis Europe ⇄ Bénin : adresse de réception, pesée au hub, expédition et suivi.",
   "lang": "fr",
   "dir": "ltr",
   "start_url": "/",
