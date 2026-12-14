@@ -17,12 +17,16 @@ import {
   CheckCircle2,
   Plus,
   Minus,
+  Gift,
+  ShoppingBag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo, LogoMark } from "@/components/brand/Logo";
 import { WhatsAppButton } from "@/components/common/WhatsAppButton";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Input } from "@/components/ui/input";
+import { HeroCarousel } from "@/components/landing/HeroCarousel";
+import { StoreChip, STORES } from "@/components/landing/stores";
 
 // Photos hébergées dans l'app (public/images). À remplacer par vos propres photos (hub, colis, Bénin).
 const IMG = {
@@ -36,7 +40,7 @@ const IMG = {
 
 const STATS = [
   { value: "2–3 jours", label: "Livraison par avion après envoi" },
-  { value: "Domicile ou relais", label: "Livraison au Bénin, au choix" },
+  { value: "Relais offert", label: "Retrait au point relais gratuit, ou à domicile" },
   { value: "Temps réel", label: "Suivi de chaque colis + notifications" },
   { value: "EUR & FCFA", label: "Devis transparent dans les deux devises" },
 ];
@@ -118,12 +122,8 @@ function FaqItem({ item, open, onToggle, index }) {
   );
 }
 
-// Le retrait au point relais est offert (devis automatiques) ; seule la livraison à domicile est payante.
-const zoneFeeXof = (zone) => (zone.delivery_mode === "PICKUP_POINT" ? 0 : Number(zone.fee_xof || 0));
-const zoneFeeLabel = (zone) => {
-  const fee = zoneFeeXof(zone);
-  return fee ? formatXOF(fee) : "Offert";
-};
+// Le retrait au point relais est offert ; la livraison à domicile est à la charge du client (montant non affiché).
+const zoneFeeLabel = (zone) => (zone.delivery_mode === "HOME" ? "À votre charge" : "Offert");
 
 export default function Landing() {
   const [openFaq, setOpenFaq] = useState(0);
@@ -132,18 +132,19 @@ export default function Landing() {
   const [pricingError, setPricingError] = useState(false);
   const [weight, setWeight] = useState("2");
   const [dimensions, setDimensions] = useState({ length: "", width: "", height: "" });
-  const [deliveryZoneId, setDeliveryZoneId] = useState("");
 
   useEffect(() => {
-    api.get("/public/pricing")
-      .then(({ data }) => {
-        setPricing(data);
-        const zones = data.delivery_zones || [];
-        const defaultZone = zones.find((zone) => zone.delivery_mode === "PICKUP_POINT") || zones[0];
-        if (defaultZone) setDeliveryZoneId(defaultZone.id);
-      })
-      .catch(() => setPricingError(true))
-      .finally(() => setPricingLoading(false));
+    // Quelques nouvelles tentatives discrètes si l'API est momentanément indisponible.
+    let cancelled = false;
+    const load = (attempt) => api.get("/public/pricing")
+      .then(({ data }) => { if (!cancelled) { setPricing(data); setPricingLoading(false); } })
+      .catch(() => {
+        if (cancelled) return;
+        if (attempt < 3) setTimeout(() => load(attempt + 1), 1500 * attempt);
+        else { setPricingError(true); setPricingLoading(false); }
+      });
+    load(1);
+    return () => { cancelled = true; };
   }, []);
 
   const tariffs = pricing.tariffs || [];
@@ -159,18 +160,18 @@ export default function Landing() {
   const selectedTariff = billableWeight > 0 ? tariffs.find((tariff) =>
     billableWeight >= Number(tariff.min_weight_kg) && billableWeight <= Number(tariff.max_weight_kg)
   ) : null;
-  const selectedZone = deliveryZones.find((zone) => zone.id === deliveryZoneId);
   const transportCost = selectedTariff
     ? billableWeight * Number(selectedTariff.price_per_kg) + Number(selectedTariff.fixed_fee || 0)
     : null;
-  const deliveryCostXof = selectedZone ? zoneFeeXof(selectedZone) : null;
-  const totalCostXof = transportCost !== null && deliveryCostXof !== null
-    ? transportCost * eurXofRate + deliveryCostXof
-    : null;
+  const totalCostXof = transportCost !== null ? transportCost * eurXofRate : null;
   const totalCostEur = totalCostXof !== null ? totalCostXof / eurXofRate : null;
 
   return (
     <div className="min-h-screen bg-background">
+      <div className="bg-accent px-4 py-2 text-center text-xs font-semibold text-white sm:text-sm" data-testid="landing-promo-bar">
+        <Gift className="mr-1.5 inline h-4 w-4 align-[-3px]" />
+        Retrait au point relais offert · Achats en Europe sans commission
+      </div>
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
           <Logo />
@@ -213,6 +214,9 @@ export default function Landing() {
                 <Button asChild size="lg" className="h-12 rounded-xl bg-accent px-7 text-base text-white shadow-cta hover:bg-[#D45A2C]" data-testid="hero-client-cta">
                   <Link to="/login">Commencer <ArrowRight className="ml-1.5 h-5 w-5" /></Link>
                 </Button>
+                <Button asChild size="lg" variant="outline" className="h-12 rounded-xl px-7 text-base" data-testid="hero-proxy-cta">
+                  <Link to="/login"><ShoppingBag className="mr-1.5 h-5 w-5" /> On achète pour vous</Link>
+                </Button>
               </div>
               <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
                 <span className="flex items-center gap-2"><Camera className="h-4 w-4 text-accent" /> Colis photographiés à réception</span>
@@ -222,15 +226,7 @@ export default function Landing() {
             </div>
 
             <div className="relative animate-fade-up">
-              <div className="overflow-hidden rounded-3xl border border-border shadow-card">
-                <img src={IMG.hero} alt="Avion cargo en cours de chargement sur le tarmac" className="h-full max-h-[440px] w-full object-cover" loading="eager" />
-              </div>
-              <div className="absolute -bottom-5 -left-3 hidden rounded-2xl border border-border bg-card px-5 py-3 shadow-floating sm:block">
-                <p className="text-xs text-muted-foreground">Votre trajet</p>
-                <p className="flex items-center gap-2 text-sm font-bold text-foreground">
-                  France <Plane className="h-4 w-4 text-accent" /> Bénin
-                </p>
-              </div>
+              <HeroCarousel />
             </div>
           </div>
         </section>
@@ -348,6 +344,10 @@ export default function Landing() {
                     <li key={p} className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-accent" /> {p}</li>
                   ))}
                 </ul>
+                <p className="mt-6 text-xs font-semibold uppercase tracking-widest text-white/60">Vos boutiques préférées, et toutes les autres</p>
+                <div className="mt-2 flex flex-wrap gap-2" data-testid="landing-proxy-stores">
+                  {Object.keys(STORES).map((id) => <StoreChip key={id} id={id} className="px-3 py-1.5 text-sm" />)}
+                </div>
                 <Button asChild size="lg" className="mt-6 h-12 rounded-xl bg-accent px-7 text-base text-white shadow-cta hover:bg-[#D45A2C]" data-testid="landing-proxy-cta">
                   <Link to="/login">Demander un achat <ArrowRight className="ml-1.5 h-5 w-5" /></Link>
                 </Button>
@@ -366,7 +366,7 @@ export default function Landing() {
                   Estimez le coût de votre envoi
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  Le tarif dépend du poids facturable et de votre mode de livraison à Cotonou. Les montants sont affichés en euros et en francs CFA.
+                  Le tarif dépend du poids facturable de votre colis. Le retrait au point relais est offert. Les montants sont affichés en euros et en francs CFA.
                 </p>
               </div>
               <div className="flex w-fit items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground">
@@ -391,7 +391,7 @@ export default function Landing() {
                   </div>
                 </div>
 
-                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                <div className="mt-6 grid gap-4">
                   <div className="space-y-2">
                     <label htmlFor="estimate-weight" className="text-sm font-semibold text-foreground">Poids réel (kg)</label>
                     <Input
@@ -405,22 +405,6 @@ export default function Landing() {
                       className="h-12 rounded-xl bg-background"
                       placeholder="Ex. 2,5"
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <label htmlFor="estimate-zone" className="text-sm font-semibold text-foreground">Mode de livraison</label>
-                    <select
-                      id="estimate-zone"
-                      value={deliveryZoneId}
-                      onChange={(event) => setDeliveryZoneId(event.target.value)}
-                      disabled={!deliveryZones.length}
-                      className="h-12 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
-                    >
-                      {deliveryZones.length ? deliveryZones.map((zone) => (
-                        <option key={zone.id} value={zone.id}>
-                          {zone.city} · {zone.delivery_mode === "HOME" ? "À domicile" : "Point relais"} · {zoneFeeLabel(zone)}
-                        </option>
-                      )) : <option value="">Zone à confirmer</option>}
-                    </select>
                   </div>
                 </div>
 
@@ -455,8 +439,11 @@ export default function Landing() {
                 {pricingLoading ? (
                   <div className="mt-6 rounded-2xl bg-secondary/60 p-4 text-sm text-muted-foreground" role="status">Chargement des tarifs…</div>
                 ) : pricingError ? (
-                  <div className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-foreground">
-                    Les tarifs ne sont pas disponibles pour le moment. Réessayez plus tard ou contactez notre équipe.
+                  <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-border bg-secondary/50 p-4 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between">
+                    <span>Obtenez votre prix exact en quelques secondes depuis votre espace client.</span>
+                    <Button asChild size="sm" className="w-fit rounded-xl bg-accent text-white hover:bg-[#D45A2C]">
+                      <Link to="/login">Voir mon prix <ArrowRight className="ml-1 h-4 w-4" /></Link>
+                    </Button>
                   </div>
                 ) : selectedTariff && totalCostXof !== null ? (
                   <div className="mt-6 rounded-2xl bg-[#0B2046] p-5 text-white sm:p-6" aria-live="polite">
@@ -472,19 +459,17 @@ export default function Landing() {
                     </div>
                     <div className="mt-5 grid gap-2 border-t border-white/15 pt-4 text-sm sm:grid-cols-2">
                       <div className="flex justify-between gap-3"><span className="text-white/70">Transport</span><span className="font-semibold">{formatEUR(transportCost)}</span></div>
-                      <div className="flex justify-between gap-3"><span className="text-white/70">Livraison locale</span><span className="font-semibold">{deliveryCostXof ? formatXOF(deliveryCostXof) : "Offerte"}</span></div>
+                      <div className="flex justify-between gap-3"><span className="text-white/70">Retrait au point relais</span><span className="font-semibold">Offert</span></div>
                     </div>
                     <p className="mt-4 text-xs leading-relaxed text-white/60">
-                      Estimation indicative selon les tarifs et la zone sélectionnée. Le montant définitif est confirmé après réception et pesée au hub.
+                      Estimation indicative du transport, retrait au point relais offert. Le montant définitif est confirmé après réception et pesée au hub.
                     </p>
                   </div>
                 ) : (
                   <div className="mt-6 rounded-2xl border border-border bg-secondary/50 p-4 text-sm text-muted-foreground" aria-live="polite">
                     {billableWeight <= 0
                       ? "Indiquez un poids pour afficher une estimation."
-                      : selectedTariff && !selectedZone
-                        ? "Sélectionnez un mode de livraison pour afficher le total."
-                        : "Aucune tranche tarifaire ne couvre ce poids. Contactez notre équipe pour un devis personnalisé."}
+                      : "Aucune tranche tarifaire ne couvre ce poids. Contactez notre équipe pour un devis personnalisé."}
                   </div>
                 )}
               </div>
@@ -523,7 +508,7 @@ export default function Landing() {
                     </div>
                   )) : (
                     <p className="px-4 py-5 text-sm text-muted-foreground">
-                      {pricingError ? "Grille indisponible pour le moment." : "Aucun tarif publié pour le moment."}
+                      {pricingError ? "Consultez la grille dans votre espace client." : "Aucun tarif publié pour le moment."}
                     </p>
                   )}
                 </div>
@@ -538,7 +523,7 @@ export default function Landing() {
                   <div className="flex gap-3">
                     <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Le montant inclut le transport et la livraison locale affichée pour la zone choisie. Le devis de votre espace client reste la référence avant paiement.
+                      Le montant couvre le transport jusqu’au point relais, où le retrait est offert. La livraison à domicile est en option, à votre charge. Le devis de votre espace client reste la référence avant paiement.
                     </p>
                   </div>
                 </div>
@@ -561,7 +546,7 @@ export default function Landing() {
                   Choisissez comment recevoir votre colis
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  Le retrait au point relais est offert. La livraison à domicile est en option, avec des frais en plus. Voici les options actuellement proposées à Cotonou.
+                  Le retrait au point relais est offert. La livraison à domicile est en option, à la charge du client. Voici les options actuellement proposées à Cotonou.
                 </p>
               </div>
               <Button asChild variant="outline" className="w-fit rounded-xl" data-testid="delivery-options-cta">
