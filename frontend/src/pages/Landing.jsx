@@ -23,6 +23,7 @@ import { Logo, LogoMark } from "@/components/brand/Logo";
 import { WhatsAppButton } from "@/components/common/WhatsAppButton";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Input } from "@/components/ui/input";
+import { HeroCarousel } from "@/components/landing/HeroCarousel";
 
 // Photos hébergées dans l'app (public/images). À remplacer par vos propres photos (hub, colis, Bénin).
 const IMG = {
@@ -118,12 +119,8 @@ function FaqItem({ item, open, onToggle, index }) {
   );
 }
 
-// Le retrait au point relais est offert (devis automatiques) ; seule la livraison à domicile est payante.
-const zoneFeeXof = (zone) => (zone.delivery_mode === "PICKUP_POINT" ? 0 : Number(zone.fee_xof || 0));
-const zoneFeeLabel = (zone) => {
-  const fee = zoneFeeXof(zone);
-  return fee ? formatXOF(fee) : "Offert";
-};
+// Le retrait au point relais est offert ; la livraison à domicile est à la charge du client (montant non affiché).
+const zoneFeeLabel = (zone) => (zone.delivery_mode === "HOME" ? "À votre charge" : "Offert");
 
 export default function Landing() {
   const [openFaq, setOpenFaq] = useState(0);
@@ -163,10 +160,7 @@ export default function Landing() {
   const transportCost = selectedTariff
     ? billableWeight * Number(selectedTariff.price_per_kg) + Number(selectedTariff.fixed_fee || 0)
     : null;
-  const deliveryCostXof = selectedZone ? zoneFeeXof(selectedZone) : null;
-  const totalCostXof = transportCost !== null && deliveryCostXof !== null
-    ? transportCost * eurXofRate + deliveryCostXof
-    : null;
+  const totalCostXof = transportCost !== null && selectedZone ? transportCost * eurXofRate : null;
   const totalCostEur = totalCostXof !== null ? totalCostXof / eurXofRate : null;
 
   return (
@@ -222,15 +216,7 @@ export default function Landing() {
             </div>
 
             <div className="relative animate-fade-up">
-              <div className="overflow-hidden rounded-3xl border border-border shadow-card">
-                <img src={IMG.hero} alt="Avion cargo en cours de chargement sur le tarmac" className="h-full max-h-[440px] w-full object-cover" loading="eager" />
-              </div>
-              <div className="absolute -bottom-5 -left-3 hidden rounded-2xl border border-border bg-card px-5 py-3 shadow-floating sm:block">
-                <p className="text-xs text-muted-foreground">Votre trajet</p>
-                <p className="flex items-center gap-2 text-sm font-bold text-foreground">
-                  France <Plane className="h-4 w-4 text-accent" /> Bénin
-                </p>
-              </div>
+              <HeroCarousel />
             </div>
           </div>
         </section>
@@ -472,7 +458,7 @@ export default function Landing() {
                     </div>
                     <div className="mt-5 grid gap-2 border-t border-white/15 pt-4 text-sm sm:grid-cols-2">
                       <div className="flex justify-between gap-3"><span className="text-white/70">Transport</span><span className="font-semibold">{formatEUR(transportCost)}</span></div>
-                      <div className="flex justify-between gap-3"><span className="text-white/70">Livraison locale</span><span className="font-semibold">{deliveryCostXof ? formatXOF(deliveryCostXof) : "Offerte"}</span></div>
+                      <div className="flex justify-between gap-3"><span className="text-white/70">Livraison locale</span><span className="font-semibold">{selectedZone?.delivery_mode === "HOME" ? "À votre charge" : "Offerte"}</span></div>
                     </div>
                     <p className="mt-4 text-xs leading-relaxed text-white/60">
                       Estimation indicative selon les tarifs et la zone sélectionnée. Le montant définitif est confirmé après réception et pesée au hub.
@@ -561,7 +547,7 @@ export default function Landing() {
                   Choisissez comment recevoir votre colis
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  Le retrait au point relais est offert. La livraison à domicile est en option, avec des frais en plus. Voici les options actuellement proposées à Cotonou.
+                  Le retrait au point relais est offert. La livraison à domicile est en option, à la charge du client. Voici les options actuellement proposées à Cotonou.
                 </p>
               </div>
               <Button asChild variant="outline" className="w-fit rounded-xl" data-testid="delivery-options-cta">
