@@ -19,7 +19,7 @@ from db import db
 from core import now_utc, serialize, to_money, to_decimal, oid
 from models import (
     RegisterIn, LoginIn, ProfileUpdate, AddressIn,
-    CountryIn, HubIn, CarrierIn, ZoneIn, TariffIn, SettingIn,
+    CountryIn, HubIn, HubUpdateIn, CarrierIn, ZoneIn, TariffIn, SettingIn,
     PackageIn, WeighIn, PackageItemIn, TransitionIn, ShipmentIn, TrackingIn,
     PaymentIn, CostIn, ForgotIn, ResetIn, DeclareIn, ReceiveIn, AttachIn,
     QuoteIn, ShipmentUpdateIn, PrefIn,
@@ -388,6 +388,24 @@ async def create_hub(body: HubIn, user=Depends(require_roles("ADMIN"))):
     return serialize(await db.logistic_hubs.find_one({"_id": res.inserted_id}))
 
 
+@api.put("/hubs/{hid}")
+async def update_hub(hid: str, body: HubUpdateIn, user=Depends(require_roles("ADMIN"))):
+    hub = await db.logistic_hubs.find_one({"_id": oid(hid)})
+    if not hub:
+        raise HTTPException(status_code=404, detail="Hub introuvable")
+    changes = {k: (v.strip() if isinstance(v, str) else v) for k, v in body.model_dump(exclude_none=True).items()}
+    if changes.get("active") is False:
+        others = await db.logistic_hubs.count_documents({"active": True})
+        if hub.get("active") and others <= 1:
+            raise HTTPException(status_code=409, detail="Impossible de désactiver le dernier hub actif")
+    if changes:
+        before = {k: hub.get(k) for k in changes}
+        changes["updated_at"] = now_utc()
+        await db.logistic_hubs.update_one({"_id": oid(hid)}, {"$set": changes})
+        await write_audit(user["id"], "HUB_UPDATE", "HUB", hid, before, changes)
+    return serialize(await db.logistic_hubs.find_one({"_id": oid(hid)}))
+
+
 @api.get("/carriers")
 async def list_carriers(user=Depends(get_current_user)):
     return serialize(await db.carriers.find().to_list(200))
@@ -515,7 +533,17 @@ async def public_pricing():
         ],
         "eur_xof_rate": str(await get_setting("eur_xof_rate", 655.957)),
         "volumetric_divisor": int(await get_setting("volumetric_divisor", 5000)),
+        "hubs": await _public_hubs(),
     }
+
+
+async def _public_hubs():
+    """Hubs actifs où déposer un colis en main propre : ville et pays seulement (l'adresse reste dans l'espace client)."""
+    countries = {str(c["_id"]): c.get("name") for c in await db.countries.find().to_list(100)}
+    hubs = await db.logistic_hubs.find({"active": True}).to_list(100)
+    out = [{"name": h.get("name"), "city": h.get("city"), "country": countries.get(h.get("country_id"), "")} for h in hubs]
+    out.sort(key=lambda h: (h["country"] or "", h["city"] or ""))
+    return out
 
 
 @api.get("/settings")

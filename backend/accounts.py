@@ -27,8 +27,20 @@ async def gen_customer_reference() -> str:
     raise HTTPException(status_code=500, detail="Référence client indisponible")
 
 
+# Pays des hubs qui servent d'adresse de réception (achats en Europe). Les hubs au Bénin ne servent
+# qu'au dépôt en main propre et aux envois Bénin → Europe.
+RECEPTION_COUNTRY_CODES = ("FR",)
+
+
 async def _active_hub_id():
-    hub = await db.logistic_hubs.find_one({"active": True})
+    """Hub attribué à un nouveau client : le plus ancien hub actif en France, sinon le plus ancien hub actif."""
+    hubs = await db.logistic_hubs.find({"active": True}).to_list(200)
+    hubs.sort(key=lambda h: str(h.get("created_at") or ""))
+    reception_countries = {
+        str(c["_id"]) for c in await db.countries.find().to_list(100) if c.get("code") in RECEPTION_COUNTRY_CODES
+    }
+    preferred = [h for h in hubs if h.get("country_id") in reception_countries]
+    hub = (preferred or hubs or [None])[0]
     if not hub:
         raise HTTPException(
             status_code=503,

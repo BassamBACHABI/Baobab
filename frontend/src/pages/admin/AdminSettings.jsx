@@ -98,7 +98,16 @@ export default function AdminSettings() {
 
         {/* Hubs */}
         <TabsContent value="hubs" className="mt-4 space-y-4">
-          <ListCards items={hubs} render={(h) => <><p className="font-semibold">{h.name}</p><p className="text-sm text-muted-foreground">{h.address_line}, {h.postal_code} {h.city}</p></>} testId="hubs-list" />
+          <p className="text-sm text-muted-foreground">
+            Les hubs actifs s’affichent sur l’accueil (ville et pays) pour le dépôt en main propre. L’adresse de réception
+            des nouveaux clients est celle du plus ancien hub actif en France.
+          </p>
+          <div className="space-y-2" data-testid="hubs-list">
+            {hubs.map((h) => (
+              <HubRow key={h.id} h={h} country={countries.find((c) => c.id === h.country_id)?.name}
+                onSaved={(data) => setHubs((p) => p.map((x) => (x.id === data.id ? data : x)))} />
+            ))}
+          </div>
           <CreateForm title="Nouveau hub" testId="hub"
             fields={[
               { name: "country_id", label: "Pays", type: "select", options: countries.map((c) => ({ value: c.id, label: c.name })) },
@@ -159,6 +168,41 @@ export default function AdminSettings() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+function HubRow({ h, country, onSaved }) {
+  const [form, setForm] = useState({ name: h.name || "", address_line: h.address_line || "", city: h.city || "", postal_code: h.postal_code || "" });
+  const [busy, setBusy] = useState(false);
+  const active = h.active !== false;
+  const save = async (changes, okMsg) => {
+    setBusy(true);
+    try { const { data } = await api.put(`/hubs/${h.id}`, changes); onSaved(data); toast.success(okMsg); }
+    catch (err) { toast.error(apiError(err.response?.data?.detail) || err.message); }
+    finally { setBusy(false); }
+  };
+  const field = (name, label, cls = "") => (
+    <div className={`space-y-1 ${cls}`}>
+      <Label className="text-[10px]">{label}</Label>
+      <Input value={form[name]} onChange={(e) => setForm((s) => ({ ...s, [name]: e.target.value }))} data-testid={`hub-${name}-${h.id}`} className="h-9 rounded-xl" />
+    </div>
+  );
+  return (
+    <Card className={`rounded-xl border-border ${active ? "" : "opacity-60"}`} data-testid={`hub-row-${h.id}`}><CardContent className="space-y-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-foreground">{h.name} <span className="font-normal text-muted-foreground">· {country || "Pays ?"}</span></p>
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${active ? "bg-emerald-500/10 text-emerald-700" : "bg-muted text-muted-foreground"}`}>{active ? "Actif" : "Désactivé"}</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[1fr_2fr_1fr_0.7fr]">
+        {field("name", "Nom")}{field("address_line", "Adresse")}{field("city", "Ville")}{field("postal_code", "Code postal")}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy} onClick={() => save({ ...form, postal_code: form.postal_code }, "Hub mis à jour")} data-testid={`save-hub-${h.id}`} className="h-9 rounded-xl bg-accent text-white hover:bg-[#D45A2C]">Enregistrer</Button>
+        <Button disabled={busy} variant="outline" onClick={() => save({ active: !active }, active ? "Hub désactivé" : "Hub réactivé")} data-testid={`toggle-hub-${h.id}`} className="h-9 rounded-xl">
+          {active ? "Désactiver" : "Réactiver"}
+        </Button>
+      </div>
+    </CardContent></Card>
   );
 }
 

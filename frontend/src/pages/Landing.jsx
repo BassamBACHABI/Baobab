@@ -19,6 +19,9 @@ import {
   Minus,
   Gift,
   ShoppingBag,
+  ArrowLeftRight,
+  Warehouse,
+  HandHeart,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo, LogoMark } from "@/components/brand/Logo";
@@ -86,6 +89,8 @@ const SERVICES = [
 
 const FAQ = [
   { q: "Comment obtenir mon adresse de réception en Europe ?", a: "Créez votre espace client : une adresse de réception et une référence client unique vous sont attribuées immédiatement. Ajoutez cette référence au nom du destinataire lors de vos achats." },
+  { q: "Puis-je envoyer un colis du Bénin vers l'Europe ?", a: "Oui. Nous acheminons aussi les colis du Bénin vers la France et l'Europe. Le tarif est établi sur devis : écrivez-nous depuis le support de votre espace client en indiquant le contenu, le poids approximatif et la destination." },
+  { q: "Puis-je déposer mon colis directement au hub ?", a: "Oui, vous pouvez nous remettre vos colis en main propre dans nos hubs. Prévenez-nous avant de passer via le support de votre espace client : nous vous communiquons l'adresse et les horaires." },
   { q: "Comment le coût d'expédition est-il calculé ?", a: "Nous appliquons le poids facturable, c'est-à-dire le plus élevé entre le poids réel et le poids volumétrique (L×l×H ÷ diviseur). Le devis s'affiche en euros et en francs CFA avant tout paiement, et reste figé une fois validé." },
   { q: "Quels sont les délais de livraison ?", a: "L'acheminement se fait principalement par avion : comptez 2 à 3 jours après l'envoi depuis notre hub, puis la livraison au point relais ou à domicile au Bénin." },
   { q: "Comment se passe le paiement ?", a: "Réglez par Wero, PayPal ou virement IBAN, puis transmettez votre justificatif depuis votre espace client. L’équipe vérifie le paiement avant de confirmer l’expédition." },
@@ -149,6 +154,7 @@ export default function Landing() {
 
   const tariffs = pricing.tariffs || [];
   const deliveryZones = pricing.delivery_zones || [];
+  const hubs = pricing.hubs || [];
   const eurXofRate = Number(pricing.eur_xof_rate) || 655.957;
   const divisor = Number(pricing.volumetric_divisor) || 5000;
   const realWeight = Number(weight) || 0;
@@ -178,6 +184,7 @@ export default function Landing() {
           <a href="#tarifs" className="text-sm font-semibold text-accent md:hidden">Tarifs</a>
           <nav className="hidden items-center gap-7 text-sm font-medium text-muted-foreground md:flex" aria-label="Navigation principale">
             <a href="#services" className="transition-colors hover:text-foreground">Services</a>
+            <a href="#deux-sens" className="transition-colors hover:text-foreground">Bénin → Europe</a>
             <a href="#tarifs" className="transition-colors hover:text-foreground">Tarifs</a>
             <a href="#livraison" className="transition-colors hover:text-foreground">Livraison</a>
             <a href="#paiement" className="transition-colors hover:text-foreground">Paiement</a>
@@ -198,7 +205,7 @@ export default function Landing() {
           <div className="grid items-center gap-10 lg:grid-cols-2">
             <div className="animate-fade-up">
               <p className="text-xs font-bold uppercase tracking-widest text-accent">
-                Transit de colis · Europe → Bénin
+                Transit de colis · Europe ⇄ Bénin
               </p>
               <h1 className="mt-3 text-3xl font-extrabold leading-tight tracking-tight text-foreground sm:text-4xl lg:text-5xl">
                 Faites venir vos achats d'Europe
@@ -240,6 +247,56 @@ export default function Landing() {
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{s.label}</p>
               </div>
             ))}
+          </div>
+        </section>
+
+        {/* Dans les deux sens + dépôt en main propre */}
+        <section id="deux-sens" className="scroll-mt-24 mx-auto max-w-6xl px-4 pt-14 sm:px-6 sm:pt-20" data-testid="landing-two-ways">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold uppercase tracking-widest text-accent">Dans les deux sens</p>
+            <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              De l’Europe au Bénin, et du Bénin vers l’Europe
+            </h2>
+          </div>
+          <div className="mt-8 grid gap-5 md:grid-cols-2">
+            <article className="rounded-2xl border border-border bg-card p-6 shadow-card" data-testid="landing-way-eu-bj">
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent/10 text-accent"><Plane className="h-6 w-6" /></div>
+                <h3 className="text-lg font-bold text-foreground">Europe → Bénin</h3>
+              </div>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                Faites livrer vos achats à votre adresse de réception, ou confiez-nous vos colis. Envoi par avion en 2 à 3 jours, retrait au point relais offert.
+              </p>
+              <a href="#tarifs" className="mt-4 inline-flex items-center text-sm font-semibold text-accent hover:underline">Voir les tarifs <ArrowRight className="ml-1 h-4 w-4" /></a>
+            </article>
+            <article className="rounded-2xl border border-border bg-card p-6 shadow-card" data-testid="landing-way-bj-eu">
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent/10 text-accent"><ArrowLeftRight className="h-6 w-6" /></div>
+                <h3 className="text-lg font-bold text-foreground">Bénin → Europe</h3>
+              </div>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                Envoyez aussi vos colis du Bénin vers la France et l’Europe : produits locaux, tissus, documents, cadeaux pour vos proches. Tarif sur devis.
+              </p>
+              <Link to="/login" className="mt-4 inline-flex items-center text-sm font-semibold text-accent hover:underline" data-testid="landing-bj-eu-cta">Demander un devis <ArrowRight className="ml-1 h-4 w-4" /></Link>
+            </article>
+          </div>
+          <div className="mt-5 flex flex-col gap-4 rounded-2xl bg-primary p-6 text-white sm:flex-row sm:items-center" data-testid="landing-hand-drop">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-accent"><HandHeart className="h-6 w-6" /></div>
+            <div className="flex-1">
+              <h3 className="text-base font-bold">Déposez vos colis en main propre</h3>
+              <p className="mt-1 text-sm leading-relaxed text-white/75">
+                Vous pouvez nous remettre vos colis directement dans nos hubs. Prévenez-nous via le support de votre espace client : nous vous communiquons l’adresse et les horaires.
+              </p>
+            </div>
+            {hubs.length > 0 && (
+              <div className="flex flex-wrap gap-2 sm:max-w-[45%] sm:justify-end">
+                {hubs.map((h) => (
+                  <span key={`${h.country}-${h.city}-${h.name}`} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold">
+                    <Warehouse className="h-4 w-4 text-accent" /> {h.city}{h.country ? ` · ${h.country}` : ""}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
@@ -366,7 +423,7 @@ export default function Landing() {
                   Estimez le coût de votre envoi
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  Le tarif dépend du poids facturable de votre colis. Le retrait au point relais est offert. Les montants sont affichés en euros et en francs CFA.
+                  Le tarif dépend du poids facturable de votre colis. Le retrait au point relais est offert. Les montants sont affichés en euros et en francs CFA. Pour un envoi du Bénin vers l’Europe, demandez un devis.
                 </p>
               </div>
               <div className="flex w-fit items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground">
@@ -697,7 +754,7 @@ export default function Landing() {
           <div>
             <Logo />
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted-foreground">
-              Service de transit de colis Europe → Bénin : adresse de réception, pesée au hub, expédition par avion et suivi jusqu'à votre porte.
+              Service de transit de colis entre l’Europe et le Bénin, dans les deux sens : adresse de réception, dépôt en main propre dans nos hubs, pesée, expédition par avion et suivi.
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:items-end">
@@ -707,7 +764,7 @@ export default function Landing() {
               <a href="#paiement" className="text-sm text-muted-foreground hover:text-accent">Paiement</a>
               <Link to="/login" className="text-sm text-muted-foreground hover:text-accent">Espace client</Link>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">© {new Date().getFullYear()} ẸrùMi · Transit Europe → Bénin</p>
+            <p className="mt-2 text-xs text-muted-foreground">© {new Date().getFullYear()} ẸrùMi · Transit Europe ⇄ Bénin</p>
           </div>
         </div>
       </footer>
