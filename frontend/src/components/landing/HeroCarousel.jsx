@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { StoreChip } from "@/components/landing/stores";
 
 // Photos des slides « achats » : Unsplash (licence libre, affichage direct autorisé).
 const unsplash = (id) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1100&q=70`;
@@ -20,6 +21,7 @@ const SLIDES = [
     title: "Maquillage et soins de Sephora, Nocibé et d’autres",
     text: "Envoyez-nous les liens, on achète pour vous et on vous livre au Bénin.",
     cta: "Commander mes produits",
+    brands: ["sephora", "amazon"],
   },
   {
     img: unsplash("photo-1757866332992-723bf8d6169c"),
@@ -28,6 +30,7 @@ const SLIDES = [
     title: "Mèches, perruques et soins capillaires",
     text: "Les marques et les longueurs que vous ne trouvez pas sur place.",
     cta: "Commander mes mèches",
+    brands: ["amazon"],
   },
   {
     img: unsplash("photo-1490481651871-ab68de25d43d"),
@@ -36,6 +39,7 @@ const SLIDES = [
     title: "Vêtements et chaussures de Shein, Zara, H&M…",
     text: "Commandez sur n’importe quel site, nous nous occupons du reste.",
     cta: "Commander mes vêtements",
+    brands: ["shein", "zara", "hm", "zalando", "kiabi"],
   },
 ];
 
@@ -96,6 +100,12 @@ export function HeroCarousel() {
               <span className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider">{s.tag}</span>
               <p className="mt-2 text-lg font-extrabold leading-snug sm:text-xl">{s.title}</p>
               {s.text && <p className="mt-1 text-sm text-white/80">{s.text}</p>}
+              {s.brands && (
+                <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Exemples de boutiques">
+                  {s.brands.map((b) => <StoreChip key={b} id={b} />)}
+                  <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-1 text-xs font-semibold text-white">+ tous les sites</span>
+                </div>
+              )}
               <Link
                 to="/login"
                 tabIndex={i === index ? 0 : -1}
@@ -109,34 +119,35 @@ export function HeroCarousel() {
         ))}
       </div>
 
-      <button
-        type="button"
-        onClick={() => go(index - 1)}
-        className="absolute left-3 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/80 sm:flex text-[#0B2046] shadow hover:bg-white"
-        aria-label="Slide précédente"
-      >
-        <ChevronLeft className="h-5 w-5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => go(index + 1)}
-        className="absolute right-3 top-1/2 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/80 sm:flex text-[#0B2046] shadow hover:bg-white"
-        aria-label="Slide suivante"
-      >
-        <ChevronRight className="h-5 w-5" />
-      </button>
-
-      <div className="absolute right-4 top-4 flex gap-1.5">
-        {SLIDES.map((s, i) => (
-          <button
-            key={s.tag}
-            type="button"
-            onClick={() => go(i)}
-            className={`h-2 rounded-full transition-all ${i === index ? "w-6 bg-white" : "w-2 bg-white/55 hover:bg-white/80"}`}
-            aria-label={`Afficher : ${s.tag}`}
-            aria-current={i === index}
-          />
-        ))}
+      <div className="absolute right-3 top-3 flex items-center gap-2 rounded-full bg-black/25 px-1.5 py-1 backdrop-blur-sm">
+        <button
+          type="button"
+          onClick={() => go(index - 1)}
+          className="hidden h-7 w-7 items-center justify-center rounded-full bg-white/85 text-[#0B2046] hover:bg-white sm:flex"
+          aria-label="Slide précédente"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <div className="flex gap-1.5 px-1">
+          {SLIDES.map((s, i) => (
+            <button
+              key={s.tag}
+              type="button"
+              onClick={() => go(i)}
+              className={`h-2 rounded-full transition-all ${i === index ? "w-6 bg-white" : "w-2 bg-white/55 hover:bg-white/80"}`}
+              aria-label={`Afficher : ${s.tag}`}
+              aria-current={i === index}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => go(index + 1)}
+          className="hidden h-7 w-7 items-center justify-center rounded-full bg-white/85 text-[#0B2046] hover:bg-white sm:flex"
+          aria-label="Slide suivante"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
       </div>
     </div>
   );
