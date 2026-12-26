@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { AuthProvider } from "@/context/AuthContext";
 import { Toaster } from "@/components/ui/sonner";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { Analytics } from "@vercel/analytics/react";
 
 import ClientLayout from "@/components/layout/ClientLayout";
 import AdminLayout from "@/components/layout/AdminLayout";
@@ -94,6 +95,7 @@ function App() {
             <Toaster position="top-center" richColors />
           </AuthProvider>
         </BrowserRouter>
+        <Analytics />
       </div>
     </ThemeProvider>
   );
